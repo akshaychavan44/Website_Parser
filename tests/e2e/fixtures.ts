@@ -1,0 +1,204 @@
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { crc32, deflateSync } from 'node:zlib';
+import { resolve } from 'node:path';
+import { test as base, chromium, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** A plain 200 x 100 picture, for checking that stretching is noticed. */
+function widePng(): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    const check = Buffer.alloc(4);
+    check.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, check]);
+  };
+  const header = Buffer.from([0, 0, 0, 200, 0, 0, 0, 100, 8, 0, 0, 0, 0]);
+  const rows = Buffer.alloc(100 * 201, 120);
+  for (let row = 0; row < 100; row += 1) rows[row * 201] = 0;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+const WIDE_PNG = widePng();
+
+const SAFE_HEADERS = {
+  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-ancestors 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+
+const good = (body: string, title = 'Good page') => `<!doctype html><html lang="en"><head><title>${title}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:16px/1.6 Arial;color:#111;background:#fff;margin:24px 24px 24px 420px} nav a{display:inline-block;padding:12px}
+@media (max-width:600px){body{margin:12px}}</style></head><body>${body}</body></html>`;
+
+const BAD = `<!doctype html><html><head><title>Bad</title><style>
+body{font-family:Arial;margin:0 0 0 420px} .wide{width:3000px;height:20px;background:#ddd}
+.clip{width:60px;height:20px;overflow:hidden;white-space:nowrap} .pale{color:#ccc;background:#fff}
+.b{font-family:Georgia}.c{font-family:Verdana}.d{font-family:"Courier New"} .s{width:14px;height:14px;padding:0}
+</style></head><body><h2>Second level first</h2><h4>Skipped a level</h4>
+<p class="pale">This pale text is very hard to read on white.</p><p class="b">Georgia text is here for the test</p>
+<p class="c">Verdana text is here for the test</p><p class="d">Courier text is here for the test</p>
+<p class="pale" style="position:absolute;top:60px;right:60px;margin:0">Behind the box</p>
+<div><dt>Fabric</dt><dd>Lace</dd></div>
+<div class="clip">This sentence is much longer than its box</div><div class="wide"></div>
+<img src="/missing.png" width="80" height="80"><img src="/ok.png" alt="fine" width="40" height="40">
+<input type="text"><button class="s"></button>
+<h2>Useful links</h2><a href="/missing-page">Missing page</a> <a href="/head-lies">Works</a> <a href="/browsers-only">Works too</a>
+<a href="/site" style="display:block;width:30px;height:28px;overflow:hidden;text-indent:-999px;white-space:nowrap">Hidden icon name</a>
+<p>We wrote an article about <a href="/site">Lorem Ipsum</a> history</p> <a href="#nowhere">Section</a> <a href="#">Empty</a>
+<a href="/logout">Log out</a>
+<footer style="margin-top:1600px"><a class="logo" href="/site" style="display:block;width:60px;height:40px;opacity:0"><svg width="60" height="40"></svg></a></footer>
+<script>new IntersectionObserver(([entry]) => { if (entry.isIntersecting) entry.target.style.opacity = 1; })
+.observe(document.querySelector('.logo'));</script></body></html>`;
+
+/** Mistakes that only a real check can prove. */
+const LEFTOVERS = `<!doctype html><html lang="en"><head><title>React App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/missing.css">
+<style>body{font:16px/1.6 Arial;margin:20px} .table{width:700px} .slider{overflow:hidden} .slide{width:3000px}</style></head>
+<body><h1>Shop</h1><p>Lorem ipsum dolor sit amet</p><p id="price">₹NaN</p><p>Normal words here</p>
+<div class="table">Wide price table</div><div class="slider"><div class="slide">Slider content</div></div>
+<a href="https://www.facebook.com/">Facebook</a> <a href="https://www.instagram.com/realshop">Instagram</a>
+<a href="tel:1234567890">Call us</a> <a href="tel:+919812345670">Shop phone</a><a href="/site">Home</a>
+<footer>© 2021 Shop</footer><script src="/crash.js"></script></body></html>`;
+
+const page = (css: string, body: string) => `<!doctype html><html lang="en"><head><title>Layout test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}
+body{font:16px/1.5 Arial;margin:0;color:#111} header a{display:inline-block;padding:12px} ${css}</style></head><body>${body}</body></html>`;
+
+const LINKS = '<a href="/site">Home</a><a href="/site/a">Shop</a><a href="/site/b">About</a><a href="/site/deep">Contact</a>';
+
+/** Fine on a laptop, broken in five ways on a phone. */
+const BROKEN_LAYOUT = page(`main{padding:16px} .pair{position:relative} .photo{width:200px;height:100px}
+@media (max-width:600px){header nav{display:none} .over{position:absolute;top:0;left:0;margin:0} .pair p{margin:0}
+.thin{width:26px;word-break:break-all} .photo{width:100px;height:200px} .cta{position:absolute;left:60px;top:0}}`,
+`<header><nav>${LINKS}</nav></header><main><h1>Lace shop</h1>
+<div class="pair"><p>Fresh lace arrives weekly</p><p class="over">Order before Friday noon</p></div>
+<p class="thin">Description of our product</p><img class="photo" src="/wide.png" alt="Lace">
+<div class="pair"><p>Read about delivery times and prices</p><button class="cta" style="background:#036;color:#fff;padding:8px">Buy</button></div></main>`);
+
+const CUT_LAYOUT = page(`html,body{overflow-x:hidden} header{position:fixed;top:0;left:0;right:0;background:#eee;height:60px}
+main{padding:90px 16px} .long{white-space:nowrap}
+@media (max-width:600px){main{padding-top:0} header{height:120px}}`,
+`<header><button>Menu</button></header><main><h1>Welcome</h1><p class="long">Free delivery on every order above five hundred rupees today</p></main>`);
+
+/** Overlaps, crops and hides things on purpose, like many good websites. */
+const CLEVER_LAYOUT = page(`main{padding:16px} .hero{position:relative;height:200px} .hero img{width:100%;height:200px;object-fit:cover}
+.hero h1{position:absolute;left:16px;top:60px;margin:0;color:#fff;background:#111} .card{position:relative;padding-top:8px}
+.badge{position:absolute;top:0;left:0;background:#036;color:#fff;padding:2px 8px} .flip{position:relative;height:24px;overflow:hidden}
+.flip span{position:absolute;left:0;top:0} .flip span+span{opacity:0} .swiper{overflow:hidden;white-space:nowrap}
+.tight h2{font-size:48px;line-height:.85;margin:0} .chat{position:fixed;right:8px;bottom:8px;background:#036;color:#fff}
+.sticky{position:sticky;top:0;background:#fff} .off{position:fixed;left:-300px;top:0;width:280px}
+.icon{display:inline-block;width:30px;height:28px;text-indent:-20px;margin-left:-4px;background:#036}
+.toggle{display:none} @media (max-width:600px){header nav{display:none} .toggle{display:inline-block;padding:14px}}`,
+`<header class="sticky"><nav>${LINKS}</nav><button class="toggle">Menu</button></header><div class="off">${LINKS}</div>
+<main><div class="hero"><img src="/wide.png" alt="Shop"><h1>Our shop</h1></div>
+<div class="card"><span class="badge">New</span><p>Hand made lace from Lagos and Kano</p></div>
+<div class="flip"><span>Fast delivery</span><span>Easy returns</span></div>
+<div class="swiper">${'<span>Slide with quite a lot of words in it </span>'.repeat(12)}</div>
+<div class="tight"><h2>Big tight poster heading words</h2></div><p>${'Normal text that fills the page. '.repeat(40)}</p>
+<a class="icon" href="/site">Instagram</a><button class="chat">Chat with us</button></main>`);
+
+const nav = `<nav><button aria-label="Change language" style="padding:14px">en</button><a href="/site/a">Page A</a><a href="/site/b">Page B</a><a href="/site/gone">Gone</a>
+<a href="/logout">Log out</a><a href="/away">Partner</a><a href="/file.pdf">Menu</a></nav>`;
+
+export interface Site {
+  url: string;
+  requests: string[];
+}
+
+export interface Extension {
+  context: BrowserContext;
+  worker: Worker;
+  /** Does what a click on the toolbar icon does. */
+  clickIcon(page: Page): Promise<void>;
+  /** Chrome's own icon click, which also allows pictures of the tab. */
+  clickRealIcon(page: Page): Promise<void>;
+}
+
+export const panel = (page: Page): Locator => page.locator('webaudit-panel');
+export const row = (page: Page, id: string): Locator => panel(page).locator(`[data-category="${id}"]`);
+
+export const test = base.extend<{ site: Site; extension: Extension }, { browserWithExtension: Extension }>({
+  site: async ({}, use) => {
+    const requests: string[] = [];
+    const server = createServer((request, response: ServerResponse) => {
+      const path = request.url ?? '/';
+      requests.push(`${request.method} ${path}`);
+      const html = (body: string, status = 200, headers: Record<string, string> = {}) => {
+        response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers });
+        response.end(body);
+      };
+      if (path === '/good') return html(good('<h1>Hello</h1><p>Welcome to a tidy page.</p><nav><a href="/site/a">Page A</a></nav><a href="/good" style="display:block;width:60px;height:18px;margin:40px 0">Roomy</a><a href="#">Back to top</a>'), 200, SAFE_HEADERS);
+      if (path === '/bad') return html(BAD, 200, { 'x-powered-by': 'PHP/7.4.1' });
+      if (path === '/layout/broken') return html(BROKEN_LAYOUT);
+      if (path === '/layout/cut') return html(CUT_LAYOUT);
+      if (path === '/layout/clever') return html(CLEVER_LAYOUT);
+      if (path === '/layout/no-frames') return html(BROKEN_LAYOUT, 200, { 'x-frame-options': 'DENY' });
+      if (path === '/wide.png') return void response.writeHead(200, { 'content-type': 'image/png' }).end(WIDE_PNG);
+      if (path === '/leftovers') return html(LEFTOVERS);
+      if (path === '/crash.js') return void response.writeHead(200, { 'content-type': 'text/javascript' }).end('\nshowPrices();');
+      if (path === '/ok.png') return void response.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
+      if (path === '/file.pdf') return void response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF-1.4');
+      if (path === '/browsers-only') return html(good('<h1>Hi</h1>'), request.headers.accept?.includes('text/html') ? 200 : 404);
+      if (path === '/head-lies') return html(good('<h1>Works</h1>'), request.method === 'HEAD' ? 500 : 200);
+      if (path === '/site') return html(good(`<h1>Home</h1>${nav}`, 'Home'), 200, SAFE_HEADERS);
+      if (path === '/site/a') return html(good(`<h1>A</h1>${nav}<a href="/site/deep">Deep</a>`, 'A'), 200, SAFE_HEADERS);
+      if (path === '/site/b') return html(good(`<h1>B</h1>${nav}<img src="/missing.png" width="50" height="50" alt="x">`, 'B'), 200, SAFE_HEADERS);
+      if (path === '/site/deep') return html(good(`<h1>Deep</h1>${nav}`, 'Deep'), 200, SAFE_HEADERS);
+      if (path === '/away') return void response.writeHead(302, { location: `http://127.0.0.1:${port}/good` }).end();
+      return html('Not found', 404);
+    });
+    await new Promise<void>((done) => server.listen(0, done));
+    const { port } = server.address() as AddressInfo;
+    await use({ url: `http://localhost:${port}`, requests });
+    server.closeAllConnections();
+    server.close();
+  },
+
+  // Starting a browser is slow, so tests in one worker share it and only their tabs are separate.
+  browserWithExtension: [async ({}, use) => {
+    const path = resolve('dist-test');
+    const context = await chromium.launchPersistentContext('', {
+      channel: 'chromium',
+      viewport: { width: 1280, height: 860 },
+      args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`, '--enable-unsafe-extension-debugging'],
+    });
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    await use({
+      context, worker,
+      clickRealIcon: async (page) => {
+        await page.bringToFront();
+        const browser = context.browser();
+        if (!browser) throw new Error('No browser');
+        const session = await browser.newBrowserCDPSession();
+        const { targetInfos } = await session.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+        const tab = targetInfos.find(({ url }) => url === page.url());
+        if (!tab) throw new Error(`No tab for ${page.url()}`);
+        const send = session.send.bind(session) as unknown as (method: string, params: object) => Promise<unknown>;
+        await send('Extensions.triggerAction', { id: new URL(worker.url()).host, targetId: tab.targetId });
+        await session.detach();
+      },
+      clickIcon: async (page) => {
+        await page.bringToFront();
+        await worker.evaluate(async (url) => {
+          const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === url);
+          if (!tab) throw new Error(`No tab for ${url}`);
+          (chrome.action.onClicked as unknown as { dispatch(tab: chrome.tabs.Tab): void }).dispatch(tab);
+        }, page.url());
+      },
+    });
+    await context.close();
+  }, { scope: 'worker' }],
+
+  extension: async ({ browserWithExtension }, use) => {
+    const { context } = browserWithExtension;
+    const before = new Set(context.pages());
+    await use(browserWithExtension);
+    await Promise.all(context.pages().filter((page) => !before.has(page)).map((page) => page.close()));
+  },
+});

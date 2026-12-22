@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "WebAudit AI",
+  "version": "0.1.0",
+  "description": "Scores the website you are viewing out of 100 for security, speed, accessibility, design, links and mobile.",
+  "minimum_chrome_version": "121",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_title": "Check this website",
+    "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

@@ -1,0 +1,54 @@
+# WebAudit AI
+
+A Chrome extension. Click its icon on any website and a box opens in the top-right corner with a
+score out of 100 for Links & Images, Page Errors, Mobile Friendly, Text & Design, Speed, Security and
+Accessibility. Click a row to see what is wrong and how to fix it.
+
+**Real bugs** are things anyone can see or check, such as a broken link or a page too wide for a phone.
+Good practice that visitors would not notice is kept apart under **Extra suggestions**, and can never
+turn a score orange or red.
+
+- **Six screen sizes:** the page is opened as a small phone, phone, large phone, tablet, laptop and desktop,
+  and checked for sideways scrolling, overlapping or cut-off items, squeezed text, stretched pictures and missing menus.
+- **Show me / Save picture:** points at a bug (at the screen size where it happens) and saves a picture of it.
+- **Make company report:** a page with the real bugs, pictures and fixes, ready to save as PDF, plus a short message to send.
+- **This page:** checked as soon as the box opens.
+- **Whole website:** follows the site's own links, up to 25 pages. Chrome asks for permission first.
+
+Everything runs in your browser. No server, no account, and results are not sent anywhere. Your name and contact
+details for reports are saved only in this browser.
+
+## Install
+
+1. `npm install`, then `npm run build`
+2. Open `chrome://extensions` and turn on **Developer mode** (top right)
+3. Click **Load unpacked** and choose the `dist` folder
+
+After changing the code, run `npm run build` and press the reload arrow on the extension's card.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run build` | Builds the extension into `dist/` |
+| `npm test` | Tests scoring, page finding and report joining |
+| `npm run test:e2e` | Tests the extension in a real browser (first time: `npx playwright install chromium`) |
+| `npm run check` | Type check, all tests and build |
+
+## How it works
+
+- `src/scanner/` runs inside the page. One file per score; each problem takes points off 100.
+- `src/panel/` draws the box, the screen-size view and takes pictures.
+- `src/report-page/` is the company report.
+- `src/background.ts` opens the other pages one at a time in a muted background tab, then closes them.
+- `src/urls.ts` lists addresses that are never opened, such as log out, delete and checkout.
+
+## Limits
+
+- Scores come from this project's own rules. 100 means "passed our checks", not "perfect" or "cannot be hacked".
+- Screen sizes are tested in a hidden frame. Sites that block frames are only checked at your window size.
+- Pictures can only be taken of the page you have open, not of other pages found by a whole website scan.
+- Reports are kept until Chrome is closed. Save the PDF to keep one.
+- Code errors happen while a page loads, so they are only caught by a whole website scan.
+- Links to other websites are not checked, and pages nothing links to are not found.
+- Chrome blocks extensions on its own pages and the Chrome Web Store.

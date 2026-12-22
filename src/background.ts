@@ -1,0 +1,245 @@
+import { CrawlQueue } from './crawl';
+import { buildReport } from './report';
+import type { CompanyReport } from './company-report';
+import {
+  CAPTURE, OPEN_REPORT, REPORT_KEY, REQUEST_ACCESS, SITE_SCAN_PORT,
+  type CaptureAnswer, type CaptureRequest, type LinkStatuses, type PageReport, type PanelToWorker, type ScanOptions, type WorkerToPanel,
+} from './types';
+
+const PAGE_LOAD_TIMEOUT_MS = 20_000;
+const PAGE_SCAN_TIMEOUT_MS = 60_000;
+/** Lets pages that draw themselves with JavaScript finish before they are checked. */
+const SETTLE_MS = 700;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// ---- Opening the box -------------------------------------------------------
+
+chrome.action.onClicked.addListener(async (tab) => {
+  if (tab.id === undefined) return;
+  const target = { tabId: tab.id };
+  try {
+    const [closed] = await chrome.scripting.executeScript({
+      target,
+      func: () => globalThis.__webauditPanel?.close() ?? false,
+    });
+    if (!closed?.result) await chrome.scripting.executeScript({ target, files: ['scanner.js', 'panel.js'] });
+    await chrome.action.setBadgeText({ ...target, text: '' });
+  } catch (error) {
+    // Chrome blocks extensions on its own pages, the Web Store and similar.
+    console.warn('WebAudit AI cannot run on this page', error);
+    await chrome.action.setBadgeText({ ...target, text: '!' });
+    await chrome.action.setTitle({ ...target, title: 'Chrome does not allow WebAudit AI on this page' });
+  }
+});
+
+// ---- Permission to open the site's other pages -----------------------------
+
+function sitePattern(origin: string): string {
+  const { protocol, hostname } = new URL(origin);
+  return `${protocol}//${hostname}/*`;
+}
+
+chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+  if (message !== REQUEST_ACCESS || !sender.origin) return false;
+  // Must be called straight away: Chrome only allows it as a direct result of the click.
+  chrome.permissions.request({ origins: [sitePattern(sender.origin)] }).then(
+    (granted) => respond({ granted }),
+    (error: unknown) => {
+      console.warn('WebAudit AI could not ask for permission', error);
+      respond({ granted: false });
+    },
+  );
+  return true;
+});
+
+// ---- Pictures and the company report ----------------------------------------
+
+/** Chrome allows two pictures a second. */
+const CAPTURE_GAP_MS = 550;
+const REPORTS_KEPT = 3;
+let lastCapture = 0;
+
+async function toAddress(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let start = 0; start < bytes.length; start += 0x8000) text += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  return `data:${blob.type};base64,${btoa(text)}`;
+}
+
+async function capture({ format, area, viewWidth }: CaptureRequest, tabId: number): Promise<string> {
+  await wait(Math.max(0, lastCapture + CAPTURE_GAP_MS - Date.now()));
+  lastCapture = Date.now();
+  // Chrome photographs whichever tab is in front, so never take one of another website.
+  const tab = await chrome.tabs.get(tabId);
+  if (!tab.active) throw new Error('The website is not the tab in front');
+  const whole = await chrome.tabs.captureVisibleTab(tab.windowId, { format, quality: 85 });
+  if (!(await chrome.tabs.get(tabId)).active) throw new Error('The tab was changed while taking the picture');
+  if (!area || !viewWidth) return whole;
+
+  const image = await createImageBitmap(await (await fetch(whole)).blob());
+  const scale = image.width / viewWidth;
+  const canvas = new OffscreenCanvas(Math.round(area.width * scale), Math.round(area.height * scale));
+  canvas.getContext('2d')?.drawImage(image, -Math.round(area.x * scale), -Math.round(area.y * scale));
+  return toAddress(await canvas.convertToBlob({ type: `image/${format}`, quality: 0.85 }));
+}
+
+async function openReport(report: CompanyReport, tab: chrome.tabs.Tab): Promise<void> {
+  const old = Object.keys(await chrome.storage.session.get(null)).filter((key) => key.startsWith(REPORT_KEY)).sort();
+  await chrome.storage.session.remove(old.slice(0, Math.max(0, old.length - REPORTS_KEPT + 1)));
+  const id = `${Date.now()}`;
+  await chrome.storage.session.set({ [REPORT_KEY + id]: report });
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`report.html#${id}`), windowId: tab.windowId, index: tab.index + 1 });
+}
+
+chrome.runtime.onMessage.addListener((message: CaptureRequest | { type: typeof OPEN_REPORT; report: CompanyReport }, sender, respond) => {
+  const { tab } = sender;
+  if (sender.id !== chrome.runtime.id || !tab?.id) return false;
+  const answer = (value: CaptureAnswer) => respond(value);
+  const fail = (error: unknown) => answer({ error: error instanceof Error ? error.message : String(error) });
+  if (message.type === CAPTURE) {
+    capture(message, tab.id).then((picture) => answer({ picture }), fail);
+    return true;
+  }
+  if (message.type === OPEN_REPORT) {
+    openReport(message.report, tab).then(() => answer({}), fail);
+    return true;
+  }
+  return false;
+});
+
+// ---- Whole website scan ----------------------------------------------------
+
+async function waitUntilLoaded(tabId: number, origin: string, isCancelled: () => boolean): Promise<void> {
+  const deadline = Date.now() + PAGE_LOAD_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (isCancelled()) throw new Error('Scan cancelled');
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === 'complete' && !tab.pendingUrl) {
+      // The address is only visible for the site we were given access to.
+      if (!tab.url || new URL(tab.url).origin !== origin) throw new Error('Page led to another website');
+      return;
+    }
+    await wait(200);
+  }
+  throw new Error('Page took too long to load');
+}
+
+async function scanInNewTab(
+  url: string, windowId: number, index: number, options: ScanOptions, isCancelled: () => boolean,
+): Promise<PageReport> {
+  const tab = await chrome.tabs.create({ url, active: false, windowId, index });
+  const tabId = tab.id;
+  if (tabId === undefined) throw new Error('Chrome did not open the page');
+  try {
+    await chrome.tabs.update(tabId, { muted: true });
+    await waitUntilLoaded(tabId, new URL(url).origin, isCancelled);
+    await wait(SETTLE_MS);
+    const target = { tabId };
+    await chrome.scripting.executeScript({ target, files: ['scanner.js'] });
+    const [outcome] = await Promise.race([
+      chrome.scripting.executeScript({
+        target,
+        func: (scanOptions: ScanOptions) => globalThis.__webauditScan?.(scanOptions),
+        args: [options],
+      }),
+      wait(PAGE_SCAN_TIMEOUT_MS).then(() => {
+        throw new Error('Page took too long to check');
+      }),
+    ]);
+    if (!outcome?.result) throw new Error('Page returned no result');
+    return outcome.result as PageReport;
+  } finally {
+    await chrome.tabs.remove(tabId).catch(() => undefined); // The user may have closed it already.
+  }
+}
+
+const isBroken = (statuses: LinkStatuses, url: string) => (statuses[url] ?? 0) >= 400;
+
+chrome.runtime.onConnect.addListener((port) => {
+  const tab = port.sender?.tab;
+  const origin = port.sender?.origin;
+  if (port.name !== SITE_SCAN_PORT || !tab || !origin) return;
+
+  let connected = true;
+  let stopped = false;
+  let started = false;
+  // Closing the box or leaving the page ends the scan.
+  port.onDisconnect.addListener(() => {
+    connected = false;
+  });
+  const send = (message: WorkerToPanel) => {
+    if (connected) port.postMessage(message);
+  };
+  const isCancelled = () => stopped || !connected;
+
+  async function run(firstPage: PageReport): Promise<void> {
+    const recorder = `recorder-${tab?.id}`;
+    try {
+      await chrome.scripting.unregisterContentScripts({ ids: [recorder] }).catch(() => undefined); // Left by a crash.
+      await chrome.scripting.registerContentScripts([{
+        id: recorder, matches: [sitePattern(origin ?? '')], js: ['recorder.js'],
+        runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false,
+      }]);
+      await visitPages(firstPage);
+    } finally {
+      await chrome.scripting.unregisterContentScripts({ ids: [recorder] }).catch(() => undefined);
+    }
+  }
+
+  async function visitPages(firstPage: PageReport): Promise<void> {
+    if (!origin || !tab) return;
+    if (new URL(firstPage.url).origin !== origin) throw new Error('First page is from another website');
+    if (!(await chrome.permissions.contains({ origins: [sitePattern(origin)] }))) {
+      throw new Error('Permission for this website is missing');
+    }
+    const queue = new CrawlQueue(firstPage.url);
+    const statuses: LinkStatuses = { ...firstPage.linkStatuses };
+    const pages = [firstPage];
+    let pagesSkipped = 0;
+    queue.add(firstPage.links);
+
+    // The open page has already loaded, so its code errors can only be caught by opening it again.
+    send({ type: 'progress', current: 1, total: queue.total, url: firstPage.url });
+    try {
+      const again = await scanInNewTab(firstPage.url, tab.windowId, tab.index + 1, { knownLinks: statuses }, isCancelled);
+      firstPage.categories = firstPage.categories.map((category) =>
+        category.id === 'errors' ? again.categories.find(({ id }) => id === 'errors') ?? category : category);
+    } catch (error) {
+      if (!isCancelled()) console.warn('WebAudit AI could not check the open page for code errors', error);
+    }
+
+    while (!isCancelled()) {
+      const url = queue.next((candidate) => isBroken(statuses, candidate));
+      if (url === null) break;
+      send({ type: 'progress', current: queue.current, total: queue.total, url });
+      try {
+        const page = await scanInNewTab(url, tab.windowId, tab.index + 1, { knownLinks: statuses }, isCancelled);
+        if (page.status >= 400) {
+          // An error page says nothing about the quality of the website.
+          statuses[url] = page.status;
+          pagesSkipped += 1;
+          continue;
+        }
+        Object.assign(statuses, page.linkStatuses);
+        pages.push(page);
+        queue.add(page.links);
+      } catch (error) {
+        if (isCancelled()) break;
+        console.warn(`WebAudit AI skipped ${url}`, error);
+        pagesSkipped += 1;
+      }
+    }
+    send({ type: 'done', report: buildReport('site', pages, { pagesSkipped, stoppedEarly: stopped }) });
+  }
+
+  port.onMessage.addListener((message: PanelToWorker) => {
+    if (message.type === 'stop') stopped = true;
+    if (message.type !== 'start' || started) return; // Pings only keep this worker awake.
+    started = true;
+    run(message.firstPage).catch((error: unknown) => {
+      console.error('WebAudit AI site scan failed', error);
+      send({ type: 'failed', message: 'The website scan stopped because of a problem. Please try again.' });
+    });
+  });
+});

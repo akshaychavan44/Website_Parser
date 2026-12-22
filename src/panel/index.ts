@@ -1,0 +1,236 @@
+import { buildCompanyReport, realBugs } from '../company-report';
+import { buildReport } from '../report';
+import {
+  OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SITE_SCAN_PORT,
+  type PageReport, type PanelToWorker, type Report, type WorkerToPanel,
+} from '../types';
+import { Spotlight } from './spotlight';
+import { styles } from './styles';
+import { busyView, h, icon, messageView, reportView, type Actions } from './view';
+
+declare const __SHADOW_MODE__: ShadowRootMode;
+
+declare global {
+  var __webauditPanel: { close(): boolean } | undefined;
+}
+
+/** Chrome puts an extension's worker to sleep after 30 quiet seconds. */
+const KEEP_AWAKE_MS = 20_000;
+/** Keeps the report small enough to hold in memory. */
+const MAX_PICTURES = 12;
+
+function openPanel(): void {
+  // Left over if the extension was updated while a box was open.
+  document.querySelectorAll(PANEL_TAG).forEach((old) => old.remove());
+
+  const host = document.createElement(PANEL_TAG);
+  const root = host.attachShadow({ mode: __SHADOW_MODE__ });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(styles);
+  root.adoptedStyleSheets = [sheet];
+
+  const siteName = h('div', { class: 'host' });
+  const closeButton = h('button', { type: 'button', class: 'close', 'aria-label': 'Close' }, icon('M18 6 6 18M6 6l12 12'));
+  const body = h('div', { class: 'body' });
+  const footer = h('footer');
+  root.append(
+    h('section', { class: 'box', role: 'dialog', 'aria-label': 'WebAudit AI results' },
+      h('header', {}, h('div', { class: 'site' }, h('div', { class: 'name' }, 'WebAudit AI'), siteName), closeButton),
+      body, footer),
+  );
+
+  let port: chrome.runtime.Port | undefined;
+  let keepAwake: ReturnType<typeof setInterval> | undefined;
+  let open = true;
+
+  const spotlight = new Spotlight(host, root);
+
+  function download(address: string, title: string): void {
+    const slug = `${location.hostname}-${title}`.toLowerCase().replace(/[^a-z0-9.]+/g, '-');
+    const link = h('a', { href: address, download: `${slug}.png`, hidden: '' });
+    root.append(link);
+    link.click();
+    link.remove();
+  }
+
+  const actions: Actions = {
+    showPlace: (place) => spotlight.show(place),
+    openScreen: (screen) => spotlight.openScreen(screen),
+    async savePicture(place, title) {
+      const picture = await spotlight.picture(place, 'png');
+      if (picture) download(picture, title);
+      return picture !== null;
+    },
+  };
+
+  async function makeReport(report: Report, firstPage: PageReport): Promise<void> {
+    const bugs = realBugs(report);
+    const pictures = new Map<string, string>();
+    const before = scrollY;
+    for (const [index, bug] of bugs.slice(0, MAX_PICTURES).entries()) {
+      // Only the open page can be photographed.
+      const page = bug.pages.find(({ url }) => url.split('#')[0] === location.href.split('#')[0]);
+      const place = page?.places.find(({ selector, screens }) => selector || screens);
+      if (!place) continue;
+      show([busyView(`Taking picture ${index + 1} of ${bugs.length}`, 'Keep this tab in front.', (index / bugs.length) * 100)], []);
+      const picture = await spotlight.picture(place, 'jpeg').catch(() => null);
+      if (!open) return;
+      if (picture) pictures.set(bug.id, picture);
+    }
+    spotlight.clear();
+    scrollTo({ top: before, behavior: 'instant' });
+    let problem: string | undefined;
+    try {
+      const message = { type: OPEN_REPORT, report: buildCompanyReport(report, pictures, new Date()) };
+      problem = (await chrome.runtime.sendMessage<typeof message, { error?: string }>(message)).error;
+    } catch (error) {
+      problem = String(error);
+    }
+    if (problem) console.error('WebAudit AI could not open the report', problem);
+    if (open) showReport(report, firstPage, problem ? 'The report could not be opened. Reload this page and try again.' : undefined);
+  }
+
+  function disconnect(): void {
+    clearInterval(keepAwake);
+    port?.disconnect();
+    port = undefined;
+  }
+
+  function close(): boolean {
+    open = false;
+    disconnect();
+    spotlight.clear();
+    host.remove();
+    globalThis.__webauditPanel = undefined;
+    return true;
+  }
+
+  function button(text: string, className: string, onClick: () => void): HTMLButtonElement {
+    const element = h('button', { type: 'button', class: className }, text);
+    element.addEventListener('click', (event) => {
+      if (event.isTrusted) onClick(); // Ignore clicks faked by the page.
+    });
+    return element;
+  }
+
+  function show(content: Node[], buttons: HTMLElement[]): void {
+    body.replaceChildren(...content);
+    footer.replaceChildren(...buttons);
+    footer.hidden = buttons.length === 0;
+    body.scrollTop = 0;
+  }
+
+  function showReport(report: Report, firstPage: PageReport, message?: string): void {
+    const siteButton = button(
+      report.scope === 'site' ? 'Scan website again' : 'Scan whole website', 'main',
+      () => void scanSite(report, firstPage),
+    );
+    show(
+      [...(message ? [messageView(message)] : []), ...reportView(report, actions)],
+      [
+        siteButton, button(report.scope === 'site' ? 'This page' : 'Scan again', 'side', () => void scanPage()),
+        ...(realBugs(report).length > 0
+          ? [button('Make company report', 'side wide', () => void makeReport(report, firstPage))]
+          : []),
+      ],
+    );
+  }
+
+  async function scanPage(): Promise<void> {
+    spotlight.clear();
+    siteName.textContent = location.host;
+    show([busyView('Checking this page', 'Trying it on six screen sizes too. This can take up to half a minute.')], []);
+    try {
+      if (!globalThis.__webauditScan) throw new Error('Scanner is not loaded');
+      const page = await globalThis.__webauditScan();
+      if (!open) return;
+      const report = buildReport('page', [page]);
+      if (page.status < 400) {
+        showReport(report, page);
+        return;
+      }
+      const reason = page.status === 401 || page.status === 403
+        ? `This website refused to show the page (error ${page.status})`
+        : `This address shows an error page (${page.status})`;
+      show([messageView(`${reason}, so there is nothing fair to score.`)], [
+        button('Try again', 'main', () => void scanPage()),
+        button('Score it anyway', 'side', () => showReport(report, page)),
+      ]);
+    } catch (error) {
+      console.error('WebAudit AI page scan failed', error);
+      if (open) {
+        show([messageView('This page could not be checked. Reload it and try again.')],
+          [button('Try again', 'main', () => void scanPage())]);
+      }
+    }
+  }
+
+  async function scanSite(previous: Report, firstPage: PageReport): Promise<void> {
+    // Ask first and at once: Chrome links the permission question to this click.
+    const access = chrome.runtime.sendMessage<string, { granted: boolean }>(REQUEST_ACCESS);
+    show([busyView('Waiting for your permission', "Chrome may ask to let WebAudit AI open this site's other pages.")], []);
+    let granted = false;
+    try {
+      granted = (await access).granted;
+    } catch (error) {
+      console.warn('WebAudit AI lost contact with its background worker', error);
+      if (open) showReport(previous, firstPage, 'The extension was updated. Reload this page and try again.');
+      return;
+    }
+    if (!open) return;
+    if (!granted) {
+      showReport(previous, firstPage, 'Permission was not given, so the other pages were not checked.');
+      return;
+    }
+
+    if (previous.scope === 'site') {
+      // Check this page afresh so links fixed since the last scan are not still shown as broken.
+      show([busyView('Checking this page', 'The other pages come next.')], []);
+      firstPage = (await globalThis.__webauditScan?.()) ?? firstPage;
+      if (!open) return;
+    }
+
+    const connection = chrome.runtime.connect({ name: SITE_SCAN_PORT });
+    const send = (message: PanelToWorker) => connection.postMessage(message);
+    port = connection;
+    keepAwake = setInterval(() => send({ type: 'ping' }), KEEP_AWAKE_MS);
+
+    const stopButton = button('Stop and show results', 'side', () => {
+      stopButton.disabled = true;
+      stopButton.textContent = 'Stopping…';
+      send({ type: 'stop' });
+    });
+    show([busyView('Looking for pages', 'Keep this page open until the scan ends.')], [stopButton]);
+
+    connection.onMessage.addListener((message: WorkerToPanel) => {
+      if (message.type === 'progress') {
+        const percent = Math.round(((message.current - 1) / message.total) * 100);
+        const title = `Checking page ${message.current} of ${message.total}`;
+        body.replaceChildren(busyView(title, new URL(message.url).pathname, percent));
+        return;
+      }
+      disconnect();
+      if (message.type === 'done') showReport(message.report, firstPage);
+      else showReport(previous, firstPage, message.message);
+    });
+    connection.onDisconnect.addListener(() => {
+      if (port !== connection) return; // We ended it ourselves.
+      disconnect();
+      showReport(previous, firstPage, 'The website scan was interrupted. Please try again.');
+    });
+    send({ type: 'start', firstPage });
+  }
+
+  closeButton.addEventListener('click', close);
+  root.addEventListener('keydown', (event) => {
+    if ((event as KeyboardEvent).key !== 'Escape') return;
+    if (root.querySelector('.preview')) spotlight.clear();
+    else close();
+  });
+
+  globalThis.__webauditPanel = { close };
+  document.documentElement.append(host);
+  void scanPage();
+}
+
+openPanel();
