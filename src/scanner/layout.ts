@@ -1,7 +1,7 @@
 // Finds layout mistakes a visitor can see. Each rule looks for clear proof and otherwise stays quiet,
 // because many designs overlap, crop or hide things on purpose.
 import type { Place } from '../types';
-import { isVisible } from './dom';
+import { isVisible, opacityOfColor, shorten } from './dom';
 import { placeOf } from './place';
 
 export type LayoutType = 'wide' | 'cut' | 'overlap' | 'squeezed' | 'stretched' | 'covered' | 'no-menu';
@@ -23,6 +23,9 @@ const MAX_TEXTS = 2000;
 const MAX_CANDIDATES = 25;
 const MAX_PER_TYPE = 8;
 const TOP_AREA = 250;
+/** Where along a line of text we look whether something lies over it. */
+const LOOK_AT = [0.1, 0.3, 0.5, 0.7, 0.9];
+const MIN_HIDDEN_LOOKS = 2;
 const SLIDER = /slid|swip|carousel|marquee|ticker|slick|splide|embla|glide|owl-/i;
 
 interface Surroundings {
@@ -41,12 +44,6 @@ interface TextBox {
 }
 
 const rectsOf = (box: TextBox) => [...box.range.getClientRects()].filter(({ width, height }) => width > 4 && height > 4);
-
-function opacityOfColor(color: string): number {
-  if (color === 'transparent') return 0;
-  const alpha = /^(?:rgba|hsla)\(.*,\s*([\d.]+)\)$|\/\s*([\d.]+)\)$/.exec(color);
-  return alpha ? Number(alpha[1] ?? alpha[2]) : 1;
-}
 
 class LayoutCheck {
   private readonly page: Document;
@@ -175,8 +172,8 @@ class LayoutCheck {
     return style.backgroundImage !== 'none' || opacityOfColor(style.backgroundColor) > 0.5;
   }
 
-  /** Everything drawn at the middle of the area, topmost first; null when it cannot be looked at. */
-  private stackAt(area: () => DOMRect | null): { stack: Element[]; spot: DOMRect } | null {
+  /** Scrolls to the area when needed and measures it there; null when it cannot be looked at. */
+  private bringIntoView(area: () => DOMRect | null): DOMRect | null {
     let spot = area();
     if (!spot) return null;
     const isOnScreen = (rect: DOMRect) => rect.top >= 0 && rect.bottom <= this.view.innerHeight;
@@ -187,10 +184,102 @@ class LayoutCheck {
       spot = area(); // Scrolling can move things, so measure again.
       if (!spot || !isOnScreen(spot)) return null;
     }
-    return { spot, stack: this.page.elementsFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2) };
+    return spot;
   }
 
-  /** Two texts printed over each other, or a button lying on part of a text. */
+  /** Everything drawn at the middle of the area, topmost first; null when it cannot be looked at. */
+  private stackAt(area: () => DOMRect | null): { stack: Element[]; spot: DOMRect } | null {
+    const spot = this.bringIntoView(area);
+    return spot && { spot, stack: this.page.elementsFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2) };
+  }
+
+  /** Both are ordinary page content, one after the other, so they should never share a place. Pop-ups and labels are not. */
+  private shouldNotMeet(a: Element, b: Element): boolean {
+    if (a.contains(b) || b.contains(a)) return false;
+    const isOrdinary = (start: Element, other: Element) => {
+      for (let part: Element | null = start; part && !part.contains(other); part = part.parentElement) {
+        if (!['static', 'relative'].includes(this.style(part).position)) return false;
+      }
+      return true;
+    };
+    return isOrdinary(a, b) && isOrdinary(b, a);
+  }
+
+  /** True when a tap anywhere on the link lands on other page content, even if that is see-through. */
+  private isOutOfReach(link: Element): boolean {
+    const lines = link.getClientRects().length;
+    let looks = 0;
+    for (let index = 0; index < lines; index += 1) {
+      const line = this.bringIntoView(() => link.getClientRects()[index] ?? null);
+      if (!line) return false;
+      for (const across of LOOK_AT) for (const down of [0.2, 0.5, 0.8]) {
+        const [top] = this.page.elementsFromPoint(line.x + line.width * across, line.y + line.height * down);
+        if (!top || !this.shouldNotMeet(top, link)) return false;
+        looks += 1;
+      }
+    }
+    return looks > 0;
+  }
+
+  /** Ordinary boxes that hide part of a text, e.g. a card that slid up over the paragraph before it. */
+  private hiddenTexts(): { element: Element; cover: Element; detail: string }[] {
+    const isSolid = (element: Element) => opacityOfColor(this.style(element).backgroundColor) > 0.9;
+    const covers = [...this.page.body.querySelectorAll('*')]
+      .filter((element) => isSolid(element) && isVisible(element) && this.around(element).still && !this.around(element).floating)
+      .map((element) => ({ element, rect: element.getBoundingClientRect() }));
+    const before = this.view.scrollY;
+    const mayBeHidden = (box: TextBox) => rectsOf(box).some((line) => covers.some(({ element, rect }) => {
+      const middle = line.top + line.height / 2;
+      return rect.top < middle && rect.bottom > middle && rect.left < line.right && rect.right > line.left &&
+        this.shouldNotMeet(element, box.element);
+    }));
+
+    // Words, links and bold parts of one paragraph belong together.
+    const paragraphs = new Map<Element, TextBox[]>();
+    for (const box of this.texts) {
+      let block = box.element;
+      while (block.parentElement && this.style(block).display.startsWith('inline')) block = block.parentElement;
+      paragraphs.set(block, [...(paragraphs.get(block) ?? []), box]);
+    }
+    const suspects = [...paragraphs].filter(([, boxes]) => boxes.some(mayBeHidden)).slice(0, MAX_CANDIDATES);
+    const found = suspects.flatMap(([element, boxes]) => {
+      let canRead = false;
+      let cover: Element | undefined;
+      let deadLink: string | undefined;
+      for (const box of boxes) {
+        const lines = rectsOf(box).length;
+        for (let index = 0; index < lines; index += 1) {
+          const line = this.bringIntoView(() => rectsOf(box)[index] ?? null);
+          if (!line) continue;
+          const looks = LOOK_AT.map((part) => {
+            const stack = this.page.elementsFromPoint(line.x + line.width * part, line.y + line.height / 2);
+            const depth = stack.indexOf(box.element);
+            if (depth === -1) return 'unknown'; // Cut away by its own box, such as a closed answer in a list of questions.
+            const above = stack.slice(0, depth);
+            return above.find((item) => isSolid(item) && this.shouldNotMeet(item, box.element)) ??
+              (above.some((item) => this.paints(item)) ? 'unknown' : 'seen');
+          });
+          const hiddenBy = looks.filter((look): look is Element => typeof look !== 'string');
+          if (hiddenBy.length >= MIN_HIDDEN_LOOKS) cover ??= hiddenBy[0];
+          if (looks.filter((look) => look === 'seen').length >= MIN_HIDDEN_LOOKS) canRead = true;
+        }
+        const link = box.element.closest('a[href], button');
+        if (link && this.isOutOfReach(link)) deadLink ??= box.text;
+      }
+      // Text that is completely behind something is usually kept there on purpose, e.g. the next slide.
+      if (!cover || !canRead) return [];
+      const name = shorten(this.texts.find((box) => cover.contains(box.element))?.text ?? '', 40);
+      const detail = [
+        name ? `Partly hidden behind the box "${name}"` : 'Partly hidden behind the box next to it',
+        deadLink && `The link "${shorten(deadLink, 40)}" cannot be pressed`,
+      ].filter(Boolean).join('. ');
+      return [{ element, cover, detail }];
+    });
+    if (this.mayScroll) this.view.scrollTo({ top: before, left: 0, behavior: 'instant' });
+    return found;
+  }
+
+  /** Two texts printed over each other, or a button or box lying on part of a text. */
   private overlap(): LayoutProblem[] {
     const shared = (a: DOMRect, b: DOMRect) => {
       const left = Math.max(a.left, b.left);
@@ -261,6 +350,8 @@ class LayoutCheck {
         }
       }
     }
+    const known = new Set(found.map(({ element }) => element));
+    found.push(...this.hiddenTexts().filter(({ cover }) => !known.has(cover)));
     return this.report('overlap', found);
   }
 

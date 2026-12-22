@@ -1,7 +1,7 @@
 # WebAudit AI
 
 A Chrome extension. Click its icon on any website and a box opens in the top-right corner with a
-score out of 100 for Links & Images, Page Errors, Mobile Friendly, Text & Design, Speed, Security and
+score out of 100 for Links & Images, Page Errors, Mobile & Layout, Text & Design, Speed, Security and
 Accessibility. Click a row to see what is wrong and how to fix it.
 
 **Real bugs** are things anyone can see or check, such as a broken link or a page too wide for a phone.
@@ -48,6 +48,7 @@ After changing the code, run `npm run build` and press the reload arrow on the e
 - Scores come from this project's own rules. 100 means "passed our checks", not "perfect" or "cannot be hacked".
 - Screen sizes are tested in a hidden frame. Sites that block frames are only checked at your window size.
 - Pictures can only be taken of the page you have open, not of other pages found by a whole website scan.
+  Items hidden in a closed menu or slider get no picture, and the report page tells you how many are missing.
 - Reports are kept until Chrome is closed. Save the PDF to keep one.
 - Code errors happen while a page loads, so they are only caught by a whole website scan.
 - Links to other websites are not checked, and pages nothing links to are not found.

@@ -30,7 +30,7 @@ const LAYOUT_BUGS: Record<LayoutType, LayoutBug> = {
     severity: 'high', penalty: 20,
     title: 'Items sit on top of each other',
     why: 'Text or buttons overlap, so visitors cannot read or tap them properly.',
-    fix: 'Give them room on this screen size: remove position: absolute, or stack them with flex-wrap.',
+    fix: 'Give them room on this screen size: remove fixed heights, negative margins and position: absolute, or stack them with flex-wrap.',
   },
   covered: {
     severity: 'medium', penalty: 14,

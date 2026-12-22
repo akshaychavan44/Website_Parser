@@ -1,4 +1,4 @@
-import { openFrame, resizeFrame } from '../frame';
+import { openFrame, resizeFrame, waitUntilDrawn } from '../frame';
 import { SCREENS, type Screen, type ScreenId } from '../screens';
 import type { Place, ScreenResult } from '../types';
 import { findLayoutProblems, readMenu, type LayoutProblem, type LayoutType, type MenuState } from './layout';
@@ -8,6 +8,8 @@ const HOLDER_TAG = 'webaudit-screens';
 /** Lets pages that draw themselves with JavaScript finish. */
 const SETTLE_MS = 800;
 const RESIZE_MS = 300;
+/** How long a website's own loading screen may stay up. */
+const LOADING_MS = 4_000;
 /** Checking the same page many times must not take forever on slow sites. */
 const TIME_LIMIT_MS = 25_000;
 /** A menu with this many links on a laptop should be reachable on a phone. */
@@ -43,7 +45,8 @@ export async function checkScreens(): Promise<{ screens: ScreenResult[]; found: 
     const [first] = SCREENS;
     const opened = first && (await openFrame(inside, first));
     if (!opened) return 'blocked';
-    await wait(SETTLE_MS);
+    // When the layer never leaves it is not a loading screen, so there is no point in waiting for it again.
+    const loadingMs = (await waitUntilDrawn(opened.view, SETTLE_MS, LOADING_MS)) ? LOADING_MS : 0;
 
     const menus = new Map<ScreenId, MenuState>();
     const suspects = new Map<Screen, LayoutProblem[]>();
@@ -73,7 +76,7 @@ export async function checkScreens(): Promise<{ screens: ScreenResult[]; found: 
         screens.push({ id: screen.id, problems: null }); // Not confirmed, so neither a pass nor a bug.
         continue;
       }
-      await wait(SETTLE_MS);
+      await waitUntilDrawn(again.view, SETTLE_MS, loadingMs);
       const fresh = findLayoutProblems(again.view, true);
       if (screen.isPhone) fresh.push(...missingMenu(readMenu(again.view), laptop));
       again.frame.remove();

@@ -57,6 +57,7 @@ h1 { font-size: clamp(30px, 4vw, 44px); font-weight: 400; line-height: 1.12; let
   body { display: block; padding: 0; background: none; font-size: 11pt; }
   #tools, .remove { display: none; }
   #sheet { padding: 0; box-shadow: none; }
-  .bug header, .bug img, .bug h3 { break-inside: avoid; break-after: avoid; }
+  /* Keeps a title together with its picture, and a heading with its text. */
+  .bug header, .bug header + p, .bug img, .bug h3, .page-name { break-inside: avoid; break-after: avoid; }
   .bug img { max-height: 105mm; }
 }

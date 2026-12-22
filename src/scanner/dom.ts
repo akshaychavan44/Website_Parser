@@ -5,6 +5,12 @@ export function isVisible(element: Element): boolean {
   return box.width > 1 && box.height > 1;
 }
 
+export function opacityOfColor(color: string): number {
+  if (color === 'transparent') return 0;
+  const alpha = /^(?:rgba|hsla)\(.*,\s*([\d.]+)\)$|\/\s*([\d.]+)\)$/.exec(color);
+  return alpha ? Number(alpha[1] ?? alpha[2]) : 1;
+}
+
 export function shorten(text: string, length: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   return clean.length > length ? `${clean.slice(0, length - 1)}…` : clean;

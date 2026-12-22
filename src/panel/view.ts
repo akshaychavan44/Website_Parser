@@ -77,12 +77,12 @@ function placeView(place: Place, onThisPage: boolean, title: string, actions: Ac
     const save = h('button', { type: 'button', class: 'find' }, 'Save picture');
     show.addEventListener('click', async () => {
       const shown = await actions.showPlace(place);
-      show.textContent = shown ? 'Show me' : 'Hidden right now (it may be in a closed menu)';
+      show.textContent = shown ? 'Show me' : 'Hidden right now (it may be in a closed menu or slider)';
     });
     save.addEventListener('click', async () => {
       save.disabled = true;
       const saved = await actions.savePicture(place, title);
-      save.textContent = saved ? 'Picture saved' : 'Picture could not be taken';
+      save.textContent = saved ? 'Picture saved' : 'Not visible, so no picture was taken';
       save.disabled = false;
     });
     item.append(h('div', { class: 'finds' }, show, save));

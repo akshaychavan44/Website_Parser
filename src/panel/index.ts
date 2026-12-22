@@ -4,7 +4,7 @@ import {
   OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SITE_SCAN_PORT,
   type PageReport, type PanelToWorker, type Report, type WorkerToPanel,
 } from '../types';
-import { Spotlight } from './spotlight';
+import { FADE_IN_MS, SLIDER_WAIT_MS, Spotlight } from './spotlight';
 import { styles } from './styles';
 import { busyView, h, icon, messageView, reportView, type Actions } from './view';
 
@@ -18,6 +18,10 @@ declare global {
 const KEEP_AWAKE_MS = 20_000;
 /** Keeps the report small enough to hold in memory. */
 const MAX_PICTURES = 12;
+/** Places tried per bug, as the first one may be in a closed menu or slider. */
+const PLACES_TRIED = 3;
+/** After this the report is made with the pictures taken so far. */
+const PICTURES_TIME_MS = 60_000;
 
 function openPanel(): void {
   // Left over if the extension was updated while a box was open.
@@ -57,7 +61,7 @@ function openPanel(): void {
     showPlace: (place) => spotlight.show(place),
     openScreen: (screen) => spotlight.openScreen(screen),
     async savePicture(place, title) {
-      const picture = await spotlight.picture(place, 'png');
+      const picture = await spotlight.picture(place, 'png', SLIDER_WAIT_MS);
       if (picture) download(picture, title);
       return picture !== null;
     },
@@ -67,15 +71,21 @@ function openPanel(): void {
     const bugs = realBugs(report);
     const pictures = new Map<string, string>();
     const before = scrollY;
+    const deadline = Date.now() + PICTURES_TIME_MS;
     for (const [index, bug] of bugs.slice(0, MAX_PICTURES).entries()) {
       // Only the open page can be photographed.
       const page = bug.pages.find(({ url }) => url.split('#')[0] === location.href.split('#')[0]);
-      const place = page?.places.find(({ selector, screens }) => selector || screens);
-      if (!place) continue;
+      const places = page?.places.filter(({ selector, screens }) => selector || screens).slice(0, PLACES_TRIED) ?? [];
+      if (places.length === 0) continue;
       show([busyView(`Taking picture ${index + 1} of ${bugs.length}`, 'Keep this tab in front.', (index / bugs.length) * 100)], []);
-      const picture = await spotlight.picture(place, 'jpeg').catch(() => null);
-      if (!open) return;
-      if (picture) pictures.set(bug.id, picture);
+      for (const place of places) {
+        if (Date.now() > deadline) break;
+        const picture = await spotlight.picture(place, 'jpeg', FADE_IN_MS).catch(() => null);
+        if (!open) return;
+        if (!picture) continue;
+        pictures.set(bug.id, picture);
+        break;
+      }
     }
     spotlight.clear();
     scrollTo({ top: before, behavior: 'instant' });

@@ -1,6 +1,8 @@
+import { opacityOfColor } from './scanner/dom';
 import type { Screen } from './screens';
 import { isRiskyUrl } from './urls';
 
+const LOADING_POLL_MS = 200;
 const LOAD_TIMEOUT_MS = 10_000;
 
 export type OpenFrame = { frame: HTMLIFrameElement; view: Window };
@@ -43,4 +45,30 @@ export async function openFrame(parent: Node, screen: Screen): Promise<OpenFrame
   }
   frame.remove();
   return null;
+}
+
+/** A layer that hides the whole screen, such as a spinning logo while the website starts. */
+function hasLoadingScreen(view: Window): boolean {
+  const { innerWidth: width, innerHeight: height, document: page } = view;
+  for (let layer = page.elementFromPoint(width / 2, height / 2); layer && layer !== page.body; layer = layer.parentElement) {
+    const style = view.getComputedStyle(layer);
+    const box = layer.getBoundingClientRect();
+    if (style.position === 'fixed' && opacityOfColor(style.backgroundColor) > 0.9 &&
+      box.width >= width * 0.95 && box.height >= height * 0.95) return true;
+  }
+  return false;
+}
+
+/** Gives a page time to draw itself, and longer while a loading screen is up. False when that screen never left. */
+export async function waitUntilDrawn(view: Window, settleMs: number, loadingMs: number): Promise<boolean> {
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  await wait(settleMs);
+  if (!hasLoadingScreen(view)) return true;
+  const deadline = Date.now() + loadingMs;
+  while (hasLoadingScreen(view)) {
+    if (Date.now() > deadline) return false;
+    await wait(LOADING_POLL_MS);
+  }
+  await wait(settleMs); // Loading screens fade out, and the page often moves in behind them.
+  return true;
 }

@@ -80,10 +80,15 @@ async function start(): Promise<void> {
   const print = h('button', { type: 'button', class: 'main' }, 'Save as PDF');
   const copy = h('button', { type: 'button', class: 'side' }, 'Copy message');
 
+  const missing = h('p', { class: 'missing' });
+
   const redraw = () => {
     sheet.replaceChildren(...sheetView(report, contact, redraw));
     message.value = buildMessage(report, contact);
     copy.disabled = report.bugs.length === 0;
+    const without = report.bugs.filter(({ picture }) => !picture).length;
+    missing.hidden = without === 0;
+    missing.textContent = `${without} ${without === 1 ? 'problem has' : 'problems have'} no picture. Either there is nothing to photograph (like a missing file), the item was hidden in a menu or slider, or it is on another page.`;
   };
   for (const [field, input] of [['name', name], ['details', details]] as const) {
     input.addEventListener('input', () => {
@@ -105,7 +110,7 @@ async function start(): Promise<void> {
   });
   tools.append(
     h('label', {}, 'Your name', name), h('label', {}, 'Your contact details', details), print,
-    h('p', {}, 'In the print window, choose "Save as PDF".'),
+    h('p', {}, 'In the print window, choose "Save as PDF".'), missing,
     h('label', {}, 'Message to the company', message), copy,
     h('p', {}, 'You can change the message before copying it. Nothing is sent for you.'),
   );

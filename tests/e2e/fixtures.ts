@@ -86,6 +86,12 @@ main{padding:90px 16px} .long{white-space:nowrap}
 @media (max-width:600px){main{padding-top:0} header{height:120px}}`,
 `<header><button>Menu</button></header><main><h1>Welcome</h1><p class="long">Free delivery on every order above five hundred rupees today</p></main>`);
 
+/** On small screens the intro needs more lines than its fixed height allows, so the first box slides over it. */
+const COVERED_LAYOUT = (css = '', extra = '') => page(`main{padding:16px} .intro{height:90px} .job{position:relative;background:#fff;border:1px solid #9bd;padding:24px;margin:0 0 16px} ${css}`,
+`<main><h1>Join us</h1><div class="intro"><p>We are looking for smart people who love building great products, growing a well known brand and
+making customers happy. If this describes you, take a look at our open roles and write to us any day at <a href="mailto:a@b.example">jobs@lace.example</a></p></div>
+<div class="jobs"><div class="job">Director of sewing</div><div class="job">Lace designer</div></div></main>${extra}`);
+
 /** Overlaps, crops and hides things on purpose, like many good websites. */
 const CLEVER_LAYOUT = page(`main{padding:16px} .hero{position:relative;height:200px} .hero img{width:100%;height:200px;object-fit:cover}
 .hero h1{position:absolute;left:16px;top:60px;margin:0;color:#fff;background:#111} .card{position:relative;padding-top:8px}
@@ -94,6 +100,9 @@ const CLEVER_LAYOUT = page(`main{padding:16px} .hero{position:relative;height:20
 .tight h2{font-size:48px;line-height:.85;margin:0} .chat{position:fixed;right:8px;bottom:8px;background:#036;color:#fff}
 .sticky{position:sticky;top:0;background:#fff} .off{position:fixed;left:-300px;top:0;width:280px}
 .icon{display:inline-block;width:30px;height:28px;text-indent:-20px;margin-left:-4px;background:#036}
+.pile{display:grid} .pile>*{grid-area:1/1;margin:0;padding:8px;background:#fff;position:relative}
+.answer{height:0;overflow:hidden} .question{position:relative;background:#eee;padding:10px;margin:0} .more{position:relative;height:60px;overflow:hidden}
+.more i{position:absolute;inset:auto 0 0;height:40px;background:#fff} .band{background:#036;height:120px;padding:10px;color:#fff} .pulled{position:relative;margin:-50px 10px 0;background:#fff;padding:12px}
 .toggle{display:none} @media (max-width:600px){header nav{display:none} .toggle{display:inline-block;padding:14px}}`,
 `<header class="sticky"><nav>${LINKS}</nav><button class="toggle">Menu</button></header><div class="off">${LINKS}</div>
 <main><div class="hero"><img src="/wide.png" alt="Shop"><h1>Our shop</h1></div>
@@ -101,7 +110,17 @@ const CLEVER_LAYOUT = page(`main{padding:16px} .hero{position:relative;height:20
 <div class="flip"><span>Fast delivery</span><span>Easy returns</span></div>
 <div class="swiper">${'<span>Slide with quite a lot of words in it </span>'.repeat(12)}</div>
 <div class="tight"><h2>Big tight poster heading words</h2></div><p>${'Normal text that fills the page. '.repeat(40)}</p>
-<a class="icon" href="/site">Instagram</a><button class="chat">Chat with us</button></main>`);
+<div class="pile"><p>First review that is hidden for now</p><p>Second review that people see now</p></div>
+<p class="question">Do you ship abroad?</p><div class="answer"><p>Yes, we ship to every country in about two weeks.</p></div><p class="question">Can I return it?</p>
+<div class="more"><p>${'A long story about our lace. '.repeat(12)}</p><i></i></div>
+<div class="band"><p>Our numbers</p></div><div class="pulled">Forty years of lace</div><a class="icon" href="/site">Instagram</a><button class="chat">Chat with us</button></main>`);
+
+/** The broken picture is in a slider that shows it for a moment every few seconds. */
+const SLIDER = page(`main{padding:16px} .window{width:300px;height:120px;overflow:hidden} .track{display:flex;width:900px}
+.track>*{width:300px;height:120px;flex:none}`,
+`<main><h1>Slider</h1><div class="window"><div class="track"><p>First</p><img id="late" src="/missing.png" alt="" width="300" height="120"><p>Third</p></div></div></main>
+<script>let step = 0; setInterval(() => { step = (step + 1) % 3; document.querySelector('.track').style.transform = 'translateX(' + -300 * step + 'px)';
+document.documentElement.dataset.step = step; }, 1500);</script>`);
 
 const nav = `<nav><button aria-label="Change language" style="padding:14px">en</button><a href="/site/a">Page A</a><a href="/site/b">Page B</a><a href="/site/gone">Gone</a>
 <a href="/logout">Log out</a><a href="/away">Partner</a><a href="/file.pdf">Menu</a></nav>`;
@@ -135,7 +154,13 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
       };
       if (path === '/good') return html(good('<h1>Hello</h1><p>Welcome to a tidy page.</p><nav><a href="/site/a">Page A</a></nav><a href="/good" style="display:block;width:60px;height:18px;margin:40px 0">Roomy</a><a href="#">Back to top</a>'), 200, SAFE_HEADERS);
       if (path === '/bad') return html(BAD, 200, { 'x-powered-by': 'PHP/7.4.1' });
+      if (path === '/slider') return html(SLIDER);
       if (path === '/layout/broken') return html(BROKEN_LAYOUT);
+      if (path === '/layout/covered') return html(COVERED_LAYOUT());
+      if (path === '/layout/loading') return html(COVERED_LAYOUT('.loading{position:fixed;inset:0;background:#fff;z-index:9}',
+        '<div class="loading">Loading</div><script>onload = () => setTimeout(() => document.querySelector(".loading").remove(), 2000)</script>'));
+      // The link can be seen between the boxes, but their see-through wrapper catches every tap.
+      if (path === '/layout/covered-link') return html(COVERED_LAYOUT('.jobs{position:relative} .job{margin-bottom:200px}'));
       if (path === '/layout/cut') return html(CUT_LAYOUT);
       if (path === '/layout/clever') return html(CLEVER_LAYOUT);
       if (path === '/layout/no-frames') return html(BROKEN_LAYOUT, 200, { 'x-frame-options': 'DENY' });
