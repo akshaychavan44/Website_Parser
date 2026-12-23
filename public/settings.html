@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebAudit AI settings</title>
+<link rel="icon" href="icons/48.png">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<main>
+<h1>AI help</h1>
+<p>You do not need this page for "Copy for Gemini", which is free. With a paid key, answers appear directly in the results box instead.</p>
+<p>AI can explain a bug in simple words and suggest the code to fix it. It is off until you add a key, and it only runs when you press "Explain with AI" on a bug.</p>
+<h2>Your key</h2>
+<p id="state" role="status"></p>
+<form id="form">
+<label for="key">Claude API key</label>
+<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>
+<div class="buttons"><button class="main">Check and save</button><button type="button" id="remove" hidden>Remove key</button></div>
+</form>
+<h2>How to get a key</h2>
+<ol>
+<li>Sign in at <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a>.</li>
+<li>Add a little credit under Billing, and set a monthly spending limit.</li>
+<li>Open API keys, create a key, copy it and paste it above.</li>
+</ol>
+<h2>Cost and privacy</h2>
+<ul>
+<li>Each answer is charged to your own Claude account, usually a few US cents or less. Checking websites stays free.</li>
+<li>Only the bug you press is sent to Anthropic, the company behind Claude: its description and a small piece of the page's code. "See what is shared with the AI" shows it before you press.</li>
+<li>What was typed into forms is not sent. Email addresses, long numbers and codes in web addresses are removed.</li>
+<li>Names and other words on the page can still be part of that code, so look first on pages where you are signed in.</li>
+<li>Anthropic keeps what is sent for 30 days.</li>
+<li>The key is saved only in this browser. Websites cannot read it, but someone using this computer could.</li>
+</ul>
+</main>
+<script type="module" src="settings.js"></script>
+</body>
+</html>

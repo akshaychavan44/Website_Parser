@@ -183,6 +183,7 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
       };
       if (path === '/good') return html(good('<h1>Hello</h1><p>Welcome to a tidy page.</p><nav><a href="/site/a">Page A</a></nav><a href="/good" style="display:block;width:60px;height:18px;margin:40px 0">Roomy</a><a href="#">Back to top</a>'), 200, SAFE_HEADERS);
       if (path === '/bad') return html(BAD, 200, { 'x-powered-by': 'PHP/7.4.1' });
+      if (path === '/private') return html(good('<h1>Account</h1><p><a href="/missing-page?token=SECRET" data-user="SECRET">Write to anna@lace.example or +91 98123 45670<input type="hidden" value="SECRET"><input value="SECRET" aria-label="Note"></a></p>'));
       if (path === '/use/good') return html(USE_GOOD);
       if (path === '/use/bad') return html(USE_BAD);
       if (path === '/use/open') return html(USE_OPEN);
@@ -224,7 +225,8 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       viewport: { width: 1280, height: 860 },
-      args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`, '--enable-unsafe-extension-debugging'],
+      args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`, '--enable-unsafe-extension-debugging',
+        '--host-resolver-rules=MAP lace.test 127.0.0.1'],
     });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     await use({

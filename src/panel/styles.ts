@@ -90,8 +90,16 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 .what { color: var(--ink); font-weight: 600; }
 .on { color: var(--poor-text); }
 .finds { display: flex; flex-wrap: wrap; gap: 6px; }
-.find { margin-top: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid #cfc9be; border-radius: 14px; color: var(--ink); font-weight: 600; }
-.find:hover { background: var(--line); }
+.find, .ai-button { margin-top: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid #cfc9be; border-radius: 14px; color: var(--ink); font-weight: 600; }
+.find:hover, .ai-button:hover { background: var(--line); }
+.ai ol { margin: 6px 0; padding-left: 20px; font-size: 13px; }
+.ai li { margin-top: 3px; }
+.ai button:disabled { color: var(--muted); cursor: default; }
+.ai .note:empty { display: none; }
+.copy-helper { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; }
+.answer { margin-top: 6px; }
+.code { margin-top: 6px; font-size: 12px; }
+.ai pre { margin-top: 3px; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px; background: #f1ede4; color: var(--ink); font: 400 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
 .screens button { display: grid; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; text-align: left; font-size: 12px; }
 .screens button:hover { background: #f6f3ed; }

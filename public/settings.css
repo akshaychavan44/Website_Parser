@@ -1,0 +1,17 @@
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #faf9f6; color: #1c1917; font: 400 16px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+main { max-width: 620px; margin: 0 auto; padding: 48px 24px 64px; }
+h1 { margin: 0 0 8px; font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
+h2 { margin: 32px 0 8px; font-size: 18px; font-weight: 600; }
+p { margin: 0 0 8px; }
+li { margin: 4px 0; }
+a { color: inherit; }
+label { display: block; margin-bottom: 4px; font-weight: 600; }
+input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid #8a8378; border-radius: 10px; background: #fff; color: inherit; font: inherit; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+button { min-height: 44px; padding: 0 18px; border: 1px solid #cfc9be; border-radius: 22px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+button.main { border-color: #1c1917; background: #1c1917; color: #fff; }
+button:disabled { opacity: .6; cursor: default; }
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #1c1917; outline-offset: 2px; }
+[hidden] { display: none; }

@@ -12,6 +12,7 @@
     "check": "npm run typecheck && npm test && npm run build && npm run test:e2e"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "axe-core": "^4.14.1"
   },
   "devDependencies": {

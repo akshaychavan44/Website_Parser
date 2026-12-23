@@ -1,3 +1,4 @@
+import { AI_KEY, ASK_AI, CHECK_KEY, HAS_KEY, OPEN_SETTINGS, type AiReply, type AiRequest, type KeyReply } from './ai/messages';
 import { CrawlQueue } from './crawl';
 import { buildReport } from './report';
 import type { CompanyReport } from './company-report';
@@ -105,6 +106,36 @@ chrome.runtime.onMessage.addListener((message: CaptureRequest | { type: typeof O
     openReport(message.report, tab).then(() => answer({}), fail);
     return true;
   }
+  return false;
+});
+
+// ---- AI help ----------------------------------------------------------------
+
+// Saved things, such as the AI key, are only for this extension's own pages. Code running in websites cannot read them.
+void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+
+// Started only when needed, so that ordinary scans start quickly.
+const loadAi = () => import('./ai/ask');
+
+chrome.runtime.onMessage.addListener((message: AiRequest, sender, respond) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  if (message.type === ASK_AI) {
+    chrome.storage.local.get(AI_KEY).then(async (saved): Promise<AiReply> => {
+      const key: unknown = saved[AI_KEY];
+      return typeof key === 'string' && key ? (await loadAi()).askAi(key, message.question) : { problem: 'no-key' };
+    }).then(respond, () => respond({ problem: 'failed' } satisfies AiReply));
+    return true;
+  }
+  if (message.type === HAS_KEY) {
+    chrome.storage.local.get(AI_KEY).then((saved) => respond(Boolean(saved[AI_KEY])), () => respond(false));
+    return true;
+  }
+  if (message.type === CHECK_KEY) {
+    loadAi().then(({ checkKey }) => checkKey(message.key))
+      .then((problem) => respond({ problem } satisfies KeyReply), () => respond({ problem: 'failed' } satisfies KeyReply));
+    return true;
+  }
+  if (message.type === OPEN_SETTINGS) void chrome.runtime.openOptionsPage();
   return false;
 });
 

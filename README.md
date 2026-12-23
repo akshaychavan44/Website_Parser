@@ -13,12 +13,19 @@ turn a score orange or red.
 - **Buttons & Forms:** presses buttons, menu links and the phone menu in a hidden copy of the page, and finds ones that
   do nothing, crash or open a missing page. Forms are read for mistakes, never filled in or sent.
 - **Show me / Save picture:** points at a bug (at the screen size where it happens) and saves a picture of it.
+- **Copy for Gemini:** copies a bug with a ready question, to paste into "Ask Gemini" in Chrome. Free, no key needed.
+- **Explain with AI (optional, paid):** explains one bug in simple words and suggests the code to fix it. Needs your own Claude API key.
 - **Make company report:** a page with the real bugs, pictures and fixes, ready to save as PDF, plus a short message to send.
 - **This page:** checked as soon as the box opens.
 - **Whole website:** follows the site's own links, up to 25 pages. Chrome asks for permission first.
 
-Everything runs in your browser. No server, no account, and results are not sent anywhere. Your name and contact
+Checking runs in your browser. No server, no account, and results are not sent anywhere. Your name and contact
 details for reports are saved only in this browser.
+
+**Copy for Gemini** only copies text. Nothing leaves your browser until you paste it somewhere.
+
+The one exception is **Explain with AI**. It is off until you add a key, and it runs only when you press it on a bug. Then that
+bug's description and a small, cleaned piece of the page's code go to Anthropic. "See what is shared with the AI" shows it first.
 
 ## Install
 
@@ -27,6 +34,11 @@ details for reports are saved only in this browser.
 3. Click **Load unpacked** and choose the `dist` folder
 
 After changing the code, run `npm run build` and press the reload arrow on the extension's card.
+
+## AI help
+
+Right-click the extension's icon, choose **Options**, and paste a key from [platform.claude.com](https://platform.claude.com/).
+The **Explain with AI** button then appears on bugs. The key is checked, then saved only in this browser. Each answer is charged to your own account, so set a monthly spending limit there.
 
 ## Commands
 
@@ -45,6 +57,8 @@ After changing the code, run `npm run build` and press the reload arrow on the e
 - `src/scanner/use-words.ts` lists buttons that are never pressed, such as Buy, Delete and Log out.
 - `src/panel/` draws the box, the screen-size view and takes pictures.
 - `src/report-page/` is the company report.
+- `src/ai/question.ts` decides what is sent to the AI and removes private details. `src/ai/ask.ts` sends it.
+- `src/settings-page/` is where the AI key is added. Code running in websites cannot read it.
 - `src/background.ts` opens the other pages one at a time in a muted background tab, then closes them.
 - `src/urls.ts` lists addresses that are never opened, such as log out, delete and checkout.
 
@@ -60,5 +74,6 @@ After changing the code, run `npm run build` and press the reload arrow on the e
   A whole website scan tries the shared top and bottom of the pages only once.
 - A website's own form checks that run when sending cannot be seen, because forms are never sent.
 - On pages with constant movement, such as a running slider, a button that does nothing may be missed.
+- AI answers can be wrong, and are not added to the company report. Only bugs on the page you have open are sent with their code.
 - Links to other websites are not checked, and pages nothing links to are not found.
 - Chrome blocks extensions on its own pages and the Chrome Web Store.

@@ -7,6 +7,7 @@
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
+  "options_ui": { "page": "settings.html", "open_in_tab": true },
   "action": {
     "default_title": "Check this website",
     "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }

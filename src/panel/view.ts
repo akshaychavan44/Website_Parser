@@ -1,6 +1,8 @@
 import { rate, type Rating } from '../score';
 import { pageName } from '../page-name';
 import { SCREENS, screenNames, type ScreenId } from '../screens';
+import { buildQuestion } from '../ai/question';
+import { aiView, type AiActions } from './ai-view';
 import type { CategoryId, Place, Report, ReportCategory, ReportIssue, ScreenResult, Severity } from '../types';
 
 const NAMES: Record<CategoryId, string> = {
@@ -63,6 +65,11 @@ export interface Actions {
   /** Downloads a picture of a place; false when it could not be taken. */
   savePicture(place: Place, title: string): Promise<boolean>;
   openScreen(screen: ScreenId): Promise<boolean>;
+  ai: AiActions;
+}
+
+function itemOnThisPage(place: Place, url: string): Element | null {
+  return place.selector && sameAddress(url, location.href) ? document.querySelector(place.selector) : null;
 }
 
 function placeView(place: Place, onThisPage: boolean, title: string, actions: Actions): HTMLElement {
@@ -134,6 +141,7 @@ function issueView(found: ReportIssue, scope: Report['scope'], actions: Actions)
       : facts && h('div', { class: 'meta' }, facts),
     h('p', {}, found.why),
     h('p', { class: 'fix' }, h('b', {}, 'How to fix: '), found.fix),
+    found.kind === 'bug' && aiView(() => buildQuestion(found, itemOnThisPage), actions.ai),
     places(found, actions),
   );
 }
