@@ -9,7 +9,7 @@ const NAMES: Record<CategoryId, string> = {
   links: 'Links & Images', use: 'Buttons & Forms', errors: 'Page Errors', mobile: 'Mobile & Layout', design: 'Text & Design',
   speed: 'Speed', security: 'Security', accessibility: 'Accessibility',
 };
-const VERDICTS: Record<Rating, string> = {
+export const VERDICTS: Record<Rating, string> = {
   good: 'Good', fair: 'Needs work', poor: 'Poor', unknown: 'Not measured',
 };
 const SEVERITIES: Record<Severity, { text: string; rating: Rating }> = {
@@ -60,35 +60,40 @@ function pagePath(address: string): string {
 const sameAddress = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
 
 export interface Actions {
+  ai: AiActions;
+  /** Missing on pages that show a saved scan, where the website itself is not open. */
+  page?: PageActions;
+}
+
+export interface PageActions {
   /** Points at a place; false when it stays hidden or is gone. */
   showPlace(place: Place): Promise<boolean>;
   /** Downloads a picture of a place; false when it could not be taken. */
   savePicture(place: Place, title: string): Promise<boolean>;
   openScreen(screen: ScreenId): Promise<boolean>;
-  ai: AiActions;
 }
 
 function itemOnThisPage(place: Place, url: string): Element | null {
   return place.selector && sameAddress(url, location.href) ? document.querySelector(place.selector) : null;
 }
 
-function placeView(place: Place, onThisPage: boolean, title: string, actions: Actions): HTMLElement {
+function placeView(place: Place, title: string, page: PageActions | undefined): HTMLElement {
   const item = h('li', {},
     h('div', { class: 'what' }, place.what),
     place.where && h('div', {}, place.where),
     place.detail && h('div', {}, place.detail),
     place.screens && h('div', { class: 'on' }, `Goes wrong on ${screenNames(place.screens)}`),
   );
-  if (onThisPage && (place.selector || place.screens)) {
+  if (page && (place.selector || place.screens)) {
     const show = h('button', { type: 'button', class: 'find' }, 'Show me');
     const save = h('button', { type: 'button', class: 'find' }, 'Save picture');
     show.addEventListener('click', async () => {
-      const shown = await actions.showPlace(place);
+      const shown = await page.showPlace(place);
       show.textContent = shown ? 'Show me' : 'Hidden right now (it may be in a closed menu or slider)';
     });
     save.addEventListener('click', async () => {
       save.disabled = true;
-      const saved = await actions.savePicture(place, title);
+      const saved = await page.savePicture(place, title);
       save.textContent = saved ? 'Picture saved' : 'Not visible, so no picture was taken';
       save.disabled = false;
     });
@@ -120,7 +125,7 @@ function places(found: ReportIssue, actions: Actions): HTMLElement | null {
         ? h('div', { class: 'path' }, 'The page you have open')
         : h('a', { class: 'path', href: page.url, target: '_blank', rel: 'noopener' }, `Open ${pagePath(page.url)}`),
       page.places.length > 0 &&
-        h('ul', {}, ...page.places.map((place) => placeView(place, onThisPage, found.title, actions))),
+        h('ul', {}, ...page.places.map((place) => placeView(place, found.title, onThisPage ? actions.page : undefined))),
       page.places.length > 0 && hidden > 0 && h('p', { class: 'path' }, `and ${hidden} more on this page`),
     );
   });
@@ -146,15 +151,16 @@ function issueView(found: ReportIssue, scope: Report['scope'], actions: Actions)
   );
 }
 
-function screensView(screens: ScreenResult[], actions: Actions): HTMLElement {
-  return h('div', { class: 'screens' }, ...SCREENS.flatMap((screen) => {
+function screensView(screens: ScreenResult[], page: PageActions | undefined): HTMLElement {
+  return h('div', { class: 'screens' }, ...SCREENS.flatMap((screen): HTMLElement[] => {
     const result = screens.find(({ id }) => id === screen.id);
     if (!result) return [];
     const { problems } = result;
     const [look, text] = problems === null ? ['unknown', 'Not sure'] : problems === 0 ? ['good', 'Looks right'] : ['poor', plural(problems, 'problem')];
-    const button = h('button', { type: 'button', class: look, title: `Open the page as a ${screen.name.toLowerCase()}` },
-      h('strong', {}, screen.name), h('span', {}, `${screen.width} px`), h('b', {}, text));
-    button.addEventListener('click', () => void actions.openScreen(screen.id));
+    const facts = [h('strong', {}, screen.name), h('span', {}, `${screen.width} px`), h('b', {}, text)];
+    if (!page) return [h('div', { class: `screen ${look}` }, ...facts)];
+    const button = h('button', { type: 'button', class: `screen ${look}`, title: `Open the page as a ${screen.name.toLowerCase()}` }, ...facts);
+    button.addEventListener('click', () => void page.openScreen(screen.id));
     return [button];
   }));
 }
@@ -175,7 +181,7 @@ function categoryRow(category: ReportCategory, scope: Report['scope'], actions: 
     icon('m6 9 6 6 6-6', 'chevron'),
   );
   const details = h('div', { class: 'details', id: detailsId, hidden: '' },
-    category.screens && screensView(category.screens, actions),
+    category.screens && screensView(category.screens, actions.page),
     ...bugs.map((found) => issueView(found, scope, actions)),
     bugs.length === 0 && category.score !== null && h('p', { class: 'clear' }, 'No real bugs found here.'),
     tips.length > 0 && h('details', { class: 'tips' },
@@ -197,6 +203,11 @@ function scopeText(report: Report): string {
   return `${plural(report.pagesChecked, 'page')} checked${skipped}${report.stoppedEarly ? ' (stopped early)' : ''}`;
 }
 
+/** One closed row per score, which opens to show its bugs. */
+export function areasView(report: Report, actions: Actions): HTMLElement {
+  return h('div', { class: 'rows' }, ...report.categories.map((category) => categoryRow(category, report.scope, actions)));
+}
+
 export function reportView(report: Report, actions: Actions): Node[] {
   const rating = rate(report.overall);
   const bugs = report.categories.flatMap(({ issues }) => issues).filter(({ kind }) => kind === 'bug').length;
@@ -212,7 +223,7 @@ export function reportView(report: Report, actions: Actions): Node[] {
       ),
       withScore(h('div', { class: 'ruler' }), report.overall ?? 0),
     ),
-    h('div', { class: 'rows' }, ...report.categories.map((category) => categoryRow(category, report.scope, actions))),
+    areasView(report, actions),
   ];
 }
 

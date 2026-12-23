@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Scores the website you are viewing out of 100 for security, speed, accessibility, design, links and mobile.",
   "minimum_chrome_version": "121",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "options_ui": { "page": "settings.html", "open_in_tab": true },

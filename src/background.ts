@@ -1,10 +1,13 @@
 import { AI_KEY, ASK_AI, CHECK_KEY, HAS_KEY, OPEN_SETTINGS, type AiReply, type AiRequest, type KeyReply } from './ai/messages';
+import { askAi, checkKey } from './ai/ask';
 import { CrawlQueue } from './crawl';
+import { savePictures, saveScan } from './history/store';
+import { keepReport } from './keep-report';
 import { buildReport } from './report';
 import type { CompanyReport } from './company-report';
 import {
-  CAPTURE, OPEN_REPORT, REPORT_KEY, REQUEST_ACCESS, SITE_SCAN_PORT, START_GUARD,
-  type CaptureAnswer, type CaptureRequest, type LinkStatuses, type PageReport, type PanelToWorker, type ScanOptions, type WorkerToPanel,
+  CAPTURE, OPEN_DASHBOARD, OPEN_REPORT, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT, START_GUARD,
+  type CaptureAnswer, type CaptureRequest, type LinkStatuses, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type ScanOptions, type WorkerToPanel,
 } from './types';
 
 const PAGE_LOAD_TIMEOUT_MS = 20_000;
@@ -58,7 +61,6 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
 
 /** Chrome allows two pictures a second. */
 const CAPTURE_GAP_MS = 550;
-const REPORTS_KEPT = 3;
 let lastCapture = 0;
 
 async function toAddress(blob: Blob): Promise<string> {
@@ -85,15 +87,22 @@ async function capture({ format, area, viewWidth }: CaptureRequest, tabId: numbe
   return toAddress(await canvas.convertToBlob({ type: `image/${format}`, quality: 0.85 }));
 }
 
-async function openReport(report: CompanyReport, tab: chrome.tabs.Tab): Promise<void> {
-  const old = Object.keys(await chrome.storage.session.get(null)).filter((key) => key.startsWith(REPORT_KEY)).sort();
-  await chrome.storage.session.remove(old.slice(0, Math.max(0, old.length - REPORTS_KEPT + 1)));
-  const id = `${Date.now()}`;
-  await chrome.storage.session.set({ [REPORT_KEY + id]: report });
-  await chrome.tabs.create({ url: chrome.runtime.getURL(`report.html#${id}`), windowId: tab.windowId, index: tab.index + 1 });
+interface OpenReportRequest {
+  type: typeof OPEN_REPORT;
+  report: CompanyReport;
+  /** The saved scan it was made from, which gets its pictures. */
+  scan: number | null;
 }
 
-chrome.runtime.onMessage.addListener((message: CaptureRequest | { type: typeof OPEN_REPORT; report: CompanyReport }, sender, respond) => {
+async function openReport({ report, scan }: OpenReportRequest, tab: chrome.tabs.Tab): Promise<void> {
+  await chrome.tabs.create({ url: await keepReport(report), windowId: tab.windowId, index: tab.index + 1 });
+  const pictures = report.bugs.flatMap(({ id, picture }) => (picture ? [[id, picture] as const] : []));
+  if (scan === null || pictures.length === 0) return;
+  // The report is already open, so a failure here only means fewer pictures in "My websites".
+  await savePictures(scan, Object.fromEntries(pictures)).catch((error: unknown) => console.warn('WebAudit AI could not keep the pictures', error));
+}
+
+chrome.runtime.onMessage.addListener((message: CaptureRequest | OpenReportRequest, sender, respond) => {
   const { tab } = sender;
   if (sender.id !== chrome.runtime.id || !tab?.id) return false;
   const answer = (value: CaptureAnswer) => respond(value);
@@ -103,8 +112,25 @@ chrome.runtime.onMessage.addListener((message: CaptureRequest | { type: typeof O
     return true;
   }
   if (message.type === OPEN_REPORT) {
-    openReport(message.report, tab).then(() => answer({}), fail);
+    openReport(message, tab).then(() => answer({}), fail);
     return true;
+  }
+  return false;
+});
+
+// ---- My websites --------------------------------------------------------------
+
+chrome.runtime.onMessage.addListener((message: { type: typeof SAVE_SCAN; report: Report } | { type: typeof OPEN_DASHBOARD }, sender, respond) => {
+  const { tab } = sender;
+  if (sender.id !== chrome.runtime.id || !tab) return false;
+  if (message.type === SAVE_SCAN) {
+    // A private window promises to leave nothing behind.
+    const saving = tab.incognito ? Promise.resolve(null) : saveScan(message.report);
+    saving.then((id) => respond({ id } satisfies SaveAnswer), (error: unknown) => respond({ error: String(error) } satisfies SaveAnswer));
+    return true;
+  }
+  if (message.type === OPEN_DASHBOARD) {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html'), windowId: tab.windowId, index: tab.index + 1 });
   }
   return false;
 });
@@ -114,15 +140,12 @@ chrome.runtime.onMessage.addListener((message: CaptureRequest | { type: typeof O
 // Saved things, such as the AI key, are only for this extension's own pages. Code running in websites cannot read them.
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
-// Started only when needed, so that ordinary scans start quickly.
-const loadAi = () => import('./ai/ask');
-
 chrome.runtime.onMessage.addListener((message: AiRequest, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (message.type === ASK_AI) {
     chrome.storage.local.get(AI_KEY).then(async (saved): Promise<AiReply> => {
       const key: unknown = saved[AI_KEY];
-      return typeof key === 'string' && key ? (await loadAi()).askAi(key, message.question) : { problem: 'no-key' };
+      return typeof key === 'string' && key ? askAi(key, message.question) : { problem: 'no-key' };
     }).then(respond, () => respond({ problem: 'failed' } satisfies AiReply));
     return true;
   }
@@ -131,8 +154,7 @@ chrome.runtime.onMessage.addListener((message: AiRequest, sender, respond) => {
     return true;
   }
   if (message.type === CHECK_KEY) {
-    loadAi().then(({ checkKey }) => checkKey(message.key))
-      .then((problem) => respond({ problem } satisfies KeyReply), () => respond({ problem: 'failed' } satisfies KeyReply));
+    checkKey(message.key).then((problem) => respond({ problem } satisfies KeyReply));
     return true;
   }
   if (message.type === OPEN_SETTINGS) void chrome.runtime.openOptionsPage();

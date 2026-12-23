@@ -22,7 +22,7 @@ const shared = {
 await Promise.all([
   // Always small: Chrome can lose a click on the icon while a big background file is still starting for the first time.
   build({ ...shared, minify: true, format: 'esm', entryPoints: { background: 'src/background.ts' } }),
-  build({ ...shared, format: 'esm', entryPoints: { report: 'src/report-page/index.ts', settings: 'src/settings-page/index.ts' } }),
+  build({ ...shared, format: 'esm', entryPoints: { report: 'src/report-page/index.ts', settings: 'src/settings-page/index.ts', dashboard: 'src/dashboard-page/index.ts' } }),
   build({
     ...shared,
     format: 'iife',

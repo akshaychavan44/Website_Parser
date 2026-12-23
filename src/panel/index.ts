@@ -1,14 +1,13 @@
-import { ASK_AI, HAS_KEY, OPEN_SETTINGS, type AiReply, type AiRequest } from '../ai/messages';
-import { questionText } from '../ai/question';
 import { buildCompanyReport, realBugs } from '../company-report';
 import { buildReport } from '../report';
 import {
-  OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SITE_SCAN_PORT,
-  type PageReport, type PanelToWorker, type Report, type WorkerToPanel,
+  OPEN_DASHBOARD, OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT,
+  type PageReport, type PanelToWorker, type Report, type SaveAnswer, type WorkerToPanel,
 } from '../types';
+import { aiActions } from './ai-actions';
 import { FADE_IN_MS, SLIDER_WAIT_MS, Spotlight } from './spotlight';
 import { styles } from './styles';
-import { busyView, h, icon, messageView, reportView, type Actions } from './view';
+import { busyView, h, icon, messageView, reportView, type Actions, type PageActions } from './view';
 
 declare const __SHADOW_MODE__: ShadowRootMode;
 
@@ -59,26 +58,7 @@ function openPanel(): void {
     link.remove();
   }
 
-  /** Answers already paid for, so showing the results again does not ask twice. */
-  const answers = new Map<string, AiReply>();
-  const actions: Actions = {
-    ai: {
-      async ask(question) {
-        const key = questionText(question);
-        const known = answers.get(key);
-        if (known) return known;
-        try {
-          const reply = await chrome.runtime.sendMessage<AiRequest, AiReply>({ type: ASK_AI, question });
-          if ('answer' in reply) answers.set(key, reply);
-          return reply;
-        } catch (error) {
-          console.warn('WebAudit AI lost contact with its background worker', error);
-          return { problem: 'failed' };
-        }
-      },
-      isOn: () => chrome.runtime.sendMessage<AiRequest, boolean>({ type: HAS_KEY }).catch(() => false),
-      openSettings: () => void chrome.runtime.sendMessage<AiRequest>({ type: OPEN_SETTINGS }),
-    },
+  const pageActions: PageActions = {
     showPlace: (place) => spotlight.show(place),
     openScreen: (screen) => spotlight.openScreen(screen),
     async savePicture(place, title) {
@@ -87,6 +67,25 @@ function openPanel(): void {
       return picture !== null;
     },
   };
+
+  const actions: Actions = { ai: aiActions(), page: pageActions };
+
+  /** Results shown now, and where each was saved in "My websites". */
+  let current: Report | undefined;
+  const saved = new WeakMap<Report, Promise<number | null>>();
+
+  function keep(report: Report): void {
+    const message = { type: SAVE_SCAN, report };
+    const saving = chrome.runtime.sendMessage<typeof message, SaveAnswer>(message).then((answer) => {
+      if ('error' in answer) throw new Error(answer.error);
+      return answer.id;
+    });
+    saved.set(report, saving.catch((error: unknown) => {
+      console.error('WebAudit AI could not save this scan', error);
+      if (open && current === report) body.prepend(messageView('These results could not be saved in "My websites".'));
+      return null;
+    }));
+  }
 
   async function makeReport(report: Report, firstPage: PageReport): Promise<void> {
     const bugs = realBugs(report);
@@ -112,7 +111,7 @@ function openPanel(): void {
     scrollTo({ top: before, behavior: 'instant' });
     let problem: string | undefined;
     try {
-      const message = { type: OPEN_REPORT, report: buildCompanyReport(report, pictures, new Date()) };
+      const message = { type: OPEN_REPORT, report: buildCompanyReport(report, pictures, new Date()), scan: (await saved.get(report)) ?? null };
       problem = (await chrome.runtime.sendMessage<typeof message, { error?: string }>(message)).error;
     } catch (error) {
       problem = String(error);
@@ -152,6 +151,7 @@ function openPanel(): void {
   }
 
   function showReport(report: Report, firstPage: PageReport, message?: string): void {
+    current = report;
     const siteButton = button(
       report.scope === 'site' ? 'Scan website again' : 'Scan whole website', 'main',
       () => void scanSite(report, firstPage),
@@ -161,8 +161,9 @@ function openPanel(): void {
       [
         siteButton, button(report.scope === 'site' ? 'This page' : 'Scan again', 'side', () => void scanPage()),
         ...(realBugs(report).length > 0
-          ? [button('Make company report', 'side wide', () => void makeReport(report, firstPage))]
+          ? [button('Make company report', 'side grow', () => void makeReport(report, firstPage))]
           : []),
+        button('My websites', 'side grow', () => void chrome.runtime.sendMessage({ type: OPEN_DASHBOARD })),
       ],
     );
   }
@@ -178,6 +179,7 @@ function openPanel(): void {
       const report = buildReport('page', [page]);
       if (page.status < 400) {
         showReport(report, page);
+        keep(report);
         return;
       }
       const reason = page.status === 401 || page.status === 403
@@ -241,8 +243,10 @@ function openPanel(): void {
         return;
       }
       disconnect();
-      if (message.type === 'done') showReport(message.report, firstPage);
-      else showReport(previous, firstPage, message.message);
+      if (message.type === 'done') {
+        showReport(message.report, firstPage);
+        keep(message.report);
+      } else showReport(previous, firstPage, message.message);
     });
     connection.onDisconnect.addListener(() => {
       if (port !== connection) return; // We ended it ourselves.

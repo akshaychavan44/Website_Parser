@@ -16,11 +16,12 @@ turn a score orange or red.
 - **Copy for Gemini:** copies a bug with a ready question, to paste into "Ask Gemini" in Chrome. Free, no key needed.
 - **Explain with AI (optional, paid):** explains one bug in simple words and suggests the code to fix it. Needs your own Claude API key.
 - **Make company report:** a page with the real bugs, pictures and fixes, ready to save as PDF, plus a short message to send.
+- **My websites:** every scan is saved, with its score, bugs and what changed since the last one. Open old company reports, delete scans, or save a backup.
 - **This page:** checked as soon as the box opens.
 - **Whole website:** follows the site's own links, up to 25 pages. Chrome asks for permission first.
 
 Checking runs in your browser. No server, no account, and results are not sent anywhere. Your name and contact
-details for reports are saved only in this browser.
+details for reports, and your saved scans, stay only in this browser. Scans in private windows are not saved.
 
 **Copy for Gemini** only copies text. Nothing leaves your browser until you paste it somewhere.
 
@@ -56,7 +57,8 @@ The **Explain with AI** button then appears on bugs. The key is checked, then sa
   sending forms and leaving the page. If the guard cannot start, nothing is pressed.
 - `src/scanner/use-words.ts` lists buttons that are never pressed, such as Buy, Delete and Log out.
 - `src/panel/` draws the box, the screen-size view and takes pictures.
-- `src/report-page/` is the company report.
+- `src/report-page/` is the company report. `src/dashboard-page/` is My websites.
+- `src/history/` saves scans in the extension's own database, compares them, and checks backup files before restoring.
 - `src/ai/question.ts` decides what is sent to the AI and removes private details. `src/ai/ask.ts` sends it.
 - `src/settings-page/` is where the AI key is added. Code running in websites cannot read it.
 - `src/background.ts` opens the other pages one at a time in a muted background tab, then closes them.
@@ -68,7 +70,9 @@ The **Explain with AI** button then appears on bugs. The key is checked, then sa
 - Screen sizes are tested in a hidden frame. Sites that block frames are only checked at your window size.
 - Pictures can only be taken of the page you have open, not of other pages found by a whole website scan.
   Items hidden in a closed menu or slider get no picture, and the report page tells you how many are missing.
-- Reports are kept until Chrome is closed. Save the PDF to keep one.
+- A company report's own page works until Chrome is closed. Open it again from My websites, or save the PDF. Changes typed into it are not saved.
+- Removing the extension deletes the saved scans, so save a backup first. Backups do not include pictures.
+- The 50 newest scans of each website are kept. Pictures are saved only for scans with a company report.
 - Code errors happen while a page loads, so they are only caught by a whole website scan.
 - Up to 15 buttons and 8 menu links are tried per page. Buttons inside forms, and ones named in another alphabet, are skipped.
   A whole website scan tries the shared top and bottom of the pages only once.

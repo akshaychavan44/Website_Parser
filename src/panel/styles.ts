@@ -101,7 +101,7 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 .code { margin-top: 6px; font-size: 12px; }
 .ai pre { margin-top: 3px; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px; background: #f1ede4; color: var(--ink); font: 400 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
-.screens button { display: grid; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; text-align: left; font-size: 12px; }
+.screen { display: grid; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; text-align: left; font-size: 12px; }
 .screens button:hover { background: #f6f3ed; }
 .screens strong { font-weight: 600; }
 .screens span { color: var(--muted); }
@@ -139,7 +139,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px 16px; }
 footer button { min-height: 40px; padding: 0 16px; border-radius: 20px; font-weight: 600; }
 .main { flex: 1; background: var(--ink); color: #fff; }
 .main:hover { background: #3a3430; }
-.wide { flex-basis: 100%; }
+.grow { flex: 1 0 auto; }
 .side { border: 1px solid #cfc9be; }
 .side:hover { background: var(--line); }
 

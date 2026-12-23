@@ -1,6 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it } from 'vitest';
-import { problemFrom, readAnswer } from '../../src/ai/ask';
+import { problemFrom, readAnswer, ServiceError } from '../../src/ai/ask';
 import { buildQuestion, questionText, withoutPersonal } from '../../src/ai/question';
 import type { ReportIssue } from '../../src/types';
 
@@ -16,13 +15,13 @@ describe('reading an answer', () => {
 });
 
 it('tells the kinds of failure apart', () => {
-  const failure = (status: number, message = 'x') => Anthropic.APIError.generate(status, { error: { message } }, message, new Headers());
+  const failure = (status: number, message = 'x') => new ServiceError(status, message);
   expect(problemFrom(failure(401))).toBe('bad-key');
   expect(problemFrom(failure(400, 'Your credit balance is too low to access the Anthropic API'))).toBe('no-credit');
   expect(problemFrom(failure(400))).toBe('failed');
   expect(problemFrom(failure(429))).toBe('busy');
   expect(problemFrom(failure(529))).toBe('busy');
-  expect(problemFrom(new Anthropic.APIConnectionError({ message: 'x' }))).toBe('offline');
+  expect(problemFrom(failure(0))).toBe('offline');
   expect(problemFrom(new Error('x'))).toBe('failed');
 });
 

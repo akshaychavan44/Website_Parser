@@ -20,20 +20,10 @@ async function standIn(extension: Extension, status = 200): Promise<() => Promis
     globalThis.fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
       if (new URL(url).host !== 'api.anthropic.com') return real(input, init);
-      box.calls.push({ url, key: new Headers(init?.headers).get('authorization'), body: String(init?.body ?? '') });
+      box.calls.push({ url, key: new Headers(init?.headers).get('x-api-key'), body: String(init?.body ?? '') });
       if (code !== 200) return Response.json({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, { status: code });
       if (url.includes('/models/')) return Response.json({ id: 'claude-opus-5-6', type: 'model' });
-      const usage = { input_tokens: 1, output_tokens: 1 };
-      const events = [
-        { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], stop_reason: null, stop_sequence: null, usage } },
-        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(answer) } },
-        { type: 'content_block_stop', index: 0 },
-        { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage },
-        { type: 'message_stop' },
-      ];
-      return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
-        { headers: { 'content-type': 'text/event-stream' } });
+      return Response.json({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] });
     };
   }, { answer: ANSWER, code: status });
   return () => extension.worker.evaluate(() => (globalThis as unknown as { calls: Call[] }).calls);
@@ -72,7 +62,7 @@ test('explains a bug, and sends only a cleaned piece of it', async ({ site, exte
 
   const [call, ...others] = await calls();
   expect(others).toEqual([]);
-  expect(call?.key).toBe(`Bearer ${KEY}`);
+  expect(call?.key).toBe(KEY);
   const body = JSON.parse(call?.body ?? '{}') as { model: string; messages: { content: string }[] };
   expect(body.model).toBe('claude-opus-5-6');
   const sent = body.messages[0]?.content ?? '';

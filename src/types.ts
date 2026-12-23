@@ -116,6 +116,11 @@ export const SITE_SCAN_PORT = 'site-scan';
 export const REQUEST_ACCESS = 'request-site-access';
 export const CAPTURE = 'capture-page';
 export const OPEN_REPORT = 'open-report';
+export const SAVE_SCAN = 'save-scan';
+export const OPEN_DASHBOARD = 'open-dashboard';
+
+/** `id` is null when nothing is kept on purpose, as in a private window. */
+export type SaveAnswer = { id: number | null } | { error: string };
 /** Start of the name a report is stored under until Chrome is closed. */
 export const REPORT_KEY = 'report-';
 
