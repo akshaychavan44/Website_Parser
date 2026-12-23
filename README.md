@@ -1,7 +1,7 @@
 # WebAudit AI
 
 A Chrome extension. Click its icon on any website and a box opens in the top-right corner with a
-score out of 100 for Links & Images, Page Errors, Mobile & Layout, Text & Design, Speed, Security and
+score out of 100 for Links & Images, Buttons & Forms, Page Errors, Mobile & Layout, Text & Design, Speed, Security and
 Accessibility. Click a row to see what is wrong and how to fix it.
 
 **Real bugs** are things anyone can see or check, such as a broken link or a page too wide for a phone.
@@ -10,6 +10,8 @@ turn a score orange or red.
 
 - **Six screen sizes:** the page is opened as a small phone, phone, large phone, tablet, laptop and desktop,
   and checked for sideways scrolling, overlapping or cut-off items, squeezed text, stretched pictures and missing menus.
+- **Buttons & Forms:** presses buttons, menu links and the phone menu in a hidden copy of the page, and finds ones that
+  do nothing, crash or open a missing page. Forms are read for mistakes, never filled in or sent.
 - **Show me / Save picture:** points at a bug (at the screen size where it happens) and saves a picture of it.
 - **Make company report:** a page with the real bugs, pictures and fixes, ready to save as PDF, plus a short message to send.
 - **This page:** checked as soon as the box opens.
@@ -38,6 +40,9 @@ After changing the code, run `npm run build` and press the reload arrow on the e
 ## How it works
 
 - `src/scanner/` runs inside the page. One file per score; each problem takes points off 100.
+- `src/scanner/use.ts` presses buttons in a hidden copy. `src/guard.ts` makes that safe: the browser blocks sending data,
+  sending forms and leaving the page. If the guard cannot start, nothing is pressed.
+- `src/scanner/use-words.ts` lists buttons that are never pressed, such as Buy, Delete and Log out.
 - `src/panel/` draws the box, the screen-size view and takes pictures.
 - `src/report-page/` is the company report.
 - `src/background.ts` opens the other pages one at a time in a muted background tab, then closes them.
@@ -51,5 +56,9 @@ After changing the code, run `npm run build` and press the reload arrow on the e
   Items hidden in a closed menu or slider get no picture, and the report page tells you how many are missing.
 - Reports are kept until Chrome is closed. Save the PDF to keep one.
 - Code errors happen while a page loads, so they are only caught by a whole website scan.
+- Up to 15 buttons and 8 menu links are tried per page. Buttons inside forms, and ones named in another alphabet, are skipped.
+  A whole website scan tries the shared top and bottom of the pages only once.
+- A website's own form checks that run when sending cannot be seen, because forms are never sent.
+- On pages with constant movement, such as a running slider, a button that does nothing may be missed.
 - Links to other websites are not checked, and pages nothing links to are not found.
 - Chrome blocks extensions on its own pages and the Chrome Web Store.

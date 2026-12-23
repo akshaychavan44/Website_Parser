@@ -8,6 +8,7 @@ import { scanLinks } from './links';
 import { scanMobile } from './mobile';
 import { scanSecurity } from './security';
 import { scanSpeed } from './speed';
+import { scanUse } from './use';
 
 declare global {
   // Shared between the two injected files, and called by the background worker in opened tabs.
@@ -45,10 +46,11 @@ globalThis.__webauditScan = async (options = {}) => {
   const speed = await attempt('speed', scanSpeed);
   const design = await attempt('design', scanDesign);
   const errors = await attempt('errors', scanErrors);
-  const [mobile, security, accessibility, linkResult] = await Promise.all([
+  const [mobile, security, accessibility, use, linkResult] = await Promise.all([
     attempt('mobile', scanMobile),
     attempt('security', scanSecurity),
     attempt('accessibility', scanAccessibility),
+    attempt('use', () => scanUse(options.press)),
     attempt('links', async () => {
       const outcome = await scanLinks(options.knownLinks ?? {});
       links = outcome.links;
@@ -57,6 +59,6 @@ globalThis.__webauditScan = async (options = {}) => {
     }),
   ]);
 
-  const categories = [linkResult, errors, mobile, design, speed, security, accessibility];
+  const categories = [linkResult, use, errors, mobile, design, speed, security, accessibility];
   return { url, status, overall: overallScore(categories), categories, links, linkStatuses };
 };

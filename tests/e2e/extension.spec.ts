@@ -7,7 +7,7 @@ test('scores a tidy page highly and explains each area', async ({ site, extensio
   const page = await extension.context.newPage();
   await page.goto(`${site.url}/good`);
   await extension.clickIcon(page);
-  await expect(panel(page).locator('.row')).toHaveCount(7, DONE);
+  await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
 
   for (const id of ['security', 'accessibility', 'design', 'links', 'mobile']) {
     await expect(row(page, id).locator('.score'), id).toHaveText('100');
@@ -34,7 +34,7 @@ test('finds the problems on a bad page without following risky links', async ({ 
   const page = await extension.context.newPage();
   await page.goto(`${site.url}/bad`);
   await extension.clickIcon(page);
-  await expect(panel(page).locator('.row')).toHaveCount(7, DONE);
+  await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
 
   const expected: Record<string, string[]> = {
     security: ['No protection against injected code', 'Browsers may guess file types', 'x-powered-by: PHP/7.4.1'],
@@ -87,7 +87,7 @@ test('calls a logo a logo, and shows it even when it fades in on scroll', async 
   const page = await extension.context.newPage();
   await page.goto(`${site.url}/bad`);
   await extension.clickIcon(page);
-  await expect(panel(page).locator('.row')).toHaveCount(7, DONE);
+  await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
 
   const area = row(page, 'accessibility');
   await area.getByRole('button').first().click();
@@ -105,7 +105,7 @@ test('finds forgotten samples, crashes and a page too wide for a phone', async (
   const page = await extension.context.newPage();
   await page.goto(`${site.url}/leftovers`);
   await extension.clickIcon(page);
-  await expect(panel(page).locator('.row')).toHaveCount(7, DONE);
+  await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
 
   const bugs = (id: string) => row(page, id).locator('.details > .issue');
   await expect(bugs('design').locator('h3')).toHaveText([
@@ -134,7 +134,7 @@ test('warns when the address shows an error page', async ({ site, extension }) =
   await expect(panel(page).getByRole('alert')).toContainText('error page (404)', DONE);
   await expect(panel(page).locator('.row')).toHaveCount(0);
   await panel(page).getByRole('button', { name: 'Score it anyway' }).click();
-  await expect(panel(page).locator('.row')).toHaveCount(7);
+  await expect(panel(page).locator('.row')).toHaveCount(8);
 });
 
 test('scans the whole website and cleans up after itself', async ({ site, extension }) => {

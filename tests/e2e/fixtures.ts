@@ -122,6 +122,35 @@ const SLIDER = page(`main{padding:16px} .window{width:300px;height:120px;overflo
 <script>let step = 0; setInterval(() => { step = (step + 1) % 3; document.querySelector('.track').style.transform = 'translateX(' + -300 * step + 'px)';
 document.documentElement.dataset.step = step; }, 1500);</script>`);
 
+const FORM = '<input name="q" required><button type="button" onclick="touched()">Inside form</button>';
+/** Buttons that work in ways that are easy to miss, and ones that must never be pressed. */
+const USE_GOOD = page('.menu{display:none} div:hover>.menu{display:block} .toggle{display:none} @media (max-width:600px){.links{display:none} .open .links{display:block} .toggle{display:inline-block;padding:14px}}',
+`<header><button class="toggle" onclick="document.querySelector('header').classList.toggle('open')">Menu</button><nav class="links">${LINKS}</nav></header>
+<main><h1>Works</h1><button onclick="window.open('https://wa.me/1')">WhatsApp</button><button onclick="alert('Hi')">Greeting</button>
+<button onclick="fetch('/api/more', { method: 'POST' })">Load more</button><button onclick="location.href='/site/a'">Read story</button>
+<button onclick="history.back()">Return</button><button onclick="localStorage.setItem('theme', 'dark')">Dark theme</button>
+<button onclick="document.cookie='seen=1'">Hide hints</button><button onclick="const f=document.createElement('form');f.method='post';f.action='/api/form';document.body.append(f);f.submit()">Quick quote</button>
+<div class="tabs"><button style="color:red">Fabric</button><button>Sizes</button><button>Care</button></div>
+<button popovertarget="pop">Details</button><div id="pop" popover>More</div><button class="active">Overview</button><button disabled>Not yet</button>
+<div><button>Hover list</button><div class="menu"><a href="/site">One</a></div></div>
+<button onclick="fetch('/api/delete')">Delete</button><button onclick="fetch('/api/buy')">Buy now</button><button>Send message</button>
+<form action="/api/form" method="post"><label>Email <input type="email" name="email" required></label><button>Go ahead</button></form>
+<form action="/api/form">${FORM}</form></main><script>document.querySelectorAll('.tabs button').forEach((tab, index, all) => { tab.onclick = () => {
+if (tab.style.color !== 'red') all.forEach((other) => { other.style.color = other === tab ? 'red' : ''; }); }; });
+function touched(){ new Image().src = '/api/touched'; }</script>`);
+const USE_BAD = page('.links{display:none}@media (min-width:601px){.links{display:block} .toggle{display:none}} .toggle{padding:14px}',
+`<header><button class="toggle">Menu</button><nav class="links">${LINKS}</nav></header>
+<main><h1>Broken</h1><button>View gallery</button><button id="crash">Show prices</button><button onclick="location.href='/no-such-page'">Our story</button>
+<form action="/api/form" method="post"><label>Your email <input type="email" name="email" pattern="[a-z.]+@[a-z.]+\\.[a-z]{2,4}" required></label>
+<div style="display:none"><label>Other reason <input name="other" required></label></div><button>Send</button></form>
+<form action="/api/form" method="post"><label>Name <input name="who"></label><label>Email <input name="email2"></label><button>Send</button></form></main>
+<script src="/use.js"></script>`);
+const USE_CODE = `document.querySelector('#crash').onclick = () => { showPrices(); };
+document.querySelector('nav a[href="/site/b"]').onclick = (event) => event.preventDefault();`;
+/** Opens, but nothing closes it again. */
+const USE_OPEN = page('.links{display:none} .open .links{display:block}',
+`<header><button class="toggle" onclick="document.querySelector('header').classList.add('open')">Menu</button><nav class="links">${LINKS}</nav></header><main><h1>Stays open</h1></main>`);
+
 const nav = `<nav><button aria-label="Change language" style="padding:14px">en</button><a href="/site/a">Page A</a><a href="/site/b">Page B</a><a href="/site/gone">Gone</a>
 <a href="/logout">Log out</a><a href="/away">Partner</a><a href="/file.pdf">Menu</a></nav>`;
 
@@ -154,6 +183,10 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
       };
       if (path === '/good') return html(good('<h1>Hello</h1><p>Welcome to a tidy page.</p><nav><a href="/site/a">Page A</a></nav><a href="/good" style="display:block;width:60px;height:18px;margin:40px 0">Roomy</a><a href="#">Back to top</a>'), 200, SAFE_HEADERS);
       if (path === '/bad') return html(BAD, 200, { 'x-powered-by': 'PHP/7.4.1' });
+      if (path === '/use/good') return html(USE_GOOD);
+      if (path === '/use/bad') return html(USE_BAD);
+      if (path === '/use/open') return html(USE_OPEN);
+      if (path === '/use.js') return void response.writeHead(200, { 'content-type': 'text/javascript' }).end(USE_CODE);
       if (path === '/slider') return html(SLIDER);
       if (path === '/layout/broken') return html(BROKEN_LAYOUT);
       if (path === '/layout/covered') return html(COVERED_LAYOUT());

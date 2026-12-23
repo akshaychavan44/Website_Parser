@@ -4,7 +4,7 @@ import { SCREENS, screenNames, type ScreenId } from '../screens';
 import type { CategoryId, Place, Report, ReportCategory, ReportIssue, ScreenResult, Severity } from '../types';
 
 const NAMES: Record<CategoryId, string> = {
-  links: 'Links & Images', errors: 'Page Errors', mobile: 'Mobile & Layout', design: 'Text & Design',
+  links: 'Links & Images', use: 'Buttons & Forms', errors: 'Page Errors', mobile: 'Mobile & Layout', design: 'Text & Design',
   speed: 'Speed', security: 'Security', accessibility: 'Accessibility',
 };
 const VERDICTS: Record<Rating, string> = {

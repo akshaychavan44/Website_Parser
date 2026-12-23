@@ -1,6 +1,6 @@
 import type { ScreenId } from './screens';
 
-export const CATEGORY_IDS = ['links', 'errors', 'mobile', 'design', 'speed', 'security', 'accessibility'] as const;
+export const CATEGORY_IDS = ['links', 'use', 'errors', 'mobile', 'design', 'speed', 'security', 'accessibility'] as const;
 export type CategoryId = (typeof CATEGORY_IDS)[number];
 
 /** A bug is something anyone can see or check. A tip is good practice, and never shown as a bug. */
@@ -90,6 +90,8 @@ export interface Report {
 
 export interface ScanOptions {
   knownLinks?: LinkStatuses;
+  /** What to press. The top and bottom are shared by all pages, so a website scan tries them only on the first. */
+  press?: 'everything' | 'main-part' | 'nothing';
 }
 
 export type PanelToWorker =
@@ -131,3 +133,19 @@ export interface CaptureAnswer {
 }
 
 export const PANEL_TAG = 'webaudit-panel';
+
+export const START_GUARD = 'webaudit-start-guard';
+/** Marks the hidden copy that buttons are tried in; its value becomes GUARD_READY once pressing is safe. */
+export const GUARD_MARK = 'data-webaudit-guard';
+export const GUARD_READY = 'ready';
+export const USE_EVENT = 'webaudit-use';
+
+/** What the guard saw happen in the hidden copy. */
+export type UseSignal =
+  /** The website used something that still works in the copy. */
+  | { kind: 'acted' }
+  /** The website used something that is not allowed in the copy. */
+  | { kind: 'stopped' }
+  /** The address is missing when it was a form. */
+  | { kind: 'moved'; url: string | null }
+  | { kind: 'crash'; error: PageError };

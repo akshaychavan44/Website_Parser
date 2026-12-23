@@ -24,7 +24,7 @@ await Promise.all([
   build({
     ...shared,
     format: 'iife',
-    entryPoints: { scanner: 'src/scanner/index.ts', recorder: 'src/recorder.ts', panel: 'src/panel/index.ts' },
+    entryPoints: { scanner: 'src/scanner/index.ts', recorder: 'src/recorder.ts', panel: 'src/panel/index.ts', guard: 'src/guard.ts' },
   }),
 ]);
 

@@ -25,7 +25,7 @@ describe('buildReport', () => {
         { url: 'https://a.example/b', count: 3, places: [{ what: 'broken-links-3' }] },
       ],
     });
-    expect(report.overall).toBe(96); // 70 and six areas at 100
+    expect(report.overall).toBe(96); // 70 and seven areas at 100
   });
 
   it('puts the most serious problems first', () => {

@@ -2,12 +2,12 @@ import { CrawlQueue } from './crawl';
 import { buildReport } from './report';
 import type { CompanyReport } from './company-report';
 import {
-  CAPTURE, OPEN_REPORT, REPORT_KEY, REQUEST_ACCESS, SITE_SCAN_PORT,
+  CAPTURE, OPEN_REPORT, REPORT_KEY, REQUEST_ACCESS, SITE_SCAN_PORT, START_GUARD,
   type CaptureAnswer, type CaptureRequest, type LinkStatuses, type PageReport, type PanelToWorker, type ScanOptions, type WorkerToPanel,
 } from './types';
 
 const PAGE_LOAD_TIMEOUT_MS = 20_000;
-const PAGE_SCAN_TIMEOUT_MS = 60_000;
+const PAGE_SCAN_TIMEOUT_MS = 90_000;
 /** Lets pages that draw themselves with JavaScript finish before they are checked. */
 const SETTLE_MS = 700;
 
@@ -108,6 +108,20 @@ chrome.runtime.onMessage.addListener((message: CaptureRequest | { type: typeof O
   return false;
 });
 
+// ---- Trying buttons safely --------------------------------------------------
+
+chrome.runtime.onMessage.addListener((message: { type?: string }, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab?.id || message.type !== START_GUARD) return false;
+  // It starts in every frame but only acts in the hidden copy. Without it the scanner presses nothing.
+  chrome.scripting.executeScript({
+    target: { tabId: sender.tab.id, allFrames: true }, files: ['guard.js'], world: 'MAIN', injectImmediately: true,
+  }).then(() => respond(true), (error: unknown) => {
+    console.warn('WebAudit AI could not start the guard', error);
+    respond(false);
+  });
+  return true;
+});
+
 // ---- Whole website scan ----------------------------------------------------
 
 async function waitUntilLoaded(tabId: number, origin: string, isCancelled: () => boolean): Promise<void> {
@@ -202,7 +216,7 @@ chrome.runtime.onConnect.addListener((port) => {
     // The open page has already loaded, so its code errors can only be caught by opening it again.
     send({ type: 'progress', current: 1, total: queue.total, url: firstPage.url });
     try {
-      const again = await scanInNewTab(firstPage.url, tab.windowId, tab.index + 1, { knownLinks: statuses }, isCancelled);
+      const again = await scanInNewTab(firstPage.url, tab.windowId, tab.index + 1, { knownLinks: statuses, press: 'nothing' }, isCancelled);
       firstPage.categories = firstPage.categories.map((category) =>
         category.id === 'errors' ? again.categories.find(({ id }) => id === 'errors') ?? category : category);
     } catch (error) {
@@ -214,7 +228,7 @@ chrome.runtime.onConnect.addListener((port) => {
       if (url === null) break;
       send({ type: 'progress', current: queue.current, total: queue.total, url });
       try {
-        const page = await scanInNewTab(url, tab.windowId, tab.index + 1, { knownLinks: statuses }, isCancelled);
+        const page = await scanInNewTab(url, tab.windowId, tab.index + 1, { knownLinks: statuses, press: 'main-part' }, isCancelled);
         if (page.status >= 400) {
           // An error page says nothing about the quality of the website.
           statuses[url] = page.status;

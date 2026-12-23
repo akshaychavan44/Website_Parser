@@ -21,7 +21,7 @@ async function request(url: string, method: 'HEAD' | 'GET'): Promise<number> {
 }
 
 /** Returns 0 when there is no clear answer (timeout, redirect to another site), which is not reported as broken. */
-async function linkStatus(url: string): Promise<number> {
+export async function linkStatus(url: string): Promise<number> {
   try {
     const status = await request(url, 'HEAD');
     // Some servers answer HEAD wrongly, so a failure is confirmed with a normal request.

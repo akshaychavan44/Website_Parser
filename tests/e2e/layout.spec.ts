@@ -8,7 +8,7 @@ async function scan(extension: Extension, address: string, real = false): Promis
   const page = await extension.context.newPage();
   await page.goto(address);
   await (real ? extension.clickRealIcon(page) : extension.clickIcon(page));
-  await expect(panel(page).locator('.row')).toHaveCount(7, DONE);
+  await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
   return page;
 }
 
