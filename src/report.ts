@@ -31,11 +31,13 @@ function mergeCategory(id: (typeof CATEGORY_IDS)[number], pages: PageReport[]): 
   const merged = new Map<string, ReportIssue>();
   const scores: (number | null)[] = [];
   let note: string | undefined;
+  let needsReopening = false;
 
   for (const page of pages) {
     const category = page.categories.find((candidate) => candidate.id === id);
     scores.push(category?.score ?? null);
     note ??= category?.note;
+    needsReopening ||= category?.needsReopening ?? false;
     for (const { places, ...found } of category?.issues ?? []) {
       const onPage = { url: page.url, count: found.count, places };
       const key = `${found.kind}:${found.id}`;
@@ -55,6 +57,7 @@ function mergeCategory(id: (typeof CATEGORY_IDS)[number], pages: PageReport[]): 
   return {
     id, score: average(scores), issues: [...merged.values()].sort(bySeverity), note,
     ...(screens.length > 0 ? { screens } : {}),
+    ...(needsReopening ? { needsReopening } : {}),
   };
 }
 

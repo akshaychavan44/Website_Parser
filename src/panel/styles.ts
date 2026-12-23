@@ -90,7 +90,7 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 .what { color: var(--ink); font-weight: 600; }
 .on { color: var(--poor-text); }
 .finds { display: flex; flex-wrap: wrap; gap: 6px; }
-.find, .ai-button { margin-top: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid #cfc9be; border-radius: 14px; color: var(--ink); font-weight: 600; }
+.find, .ai-button, .reopen { margin-top: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid #cfc9be; border-radius: 14px; color: var(--ink); font-weight: 600; }
 .find:hover, .ai-button:hover { background: var(--line); }
 .ai ol { margin: 6px 0; padding-left: 20px; font-size: 13px; }
 .ai li { margin-top: 3px; }
@@ -114,6 +114,8 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 .title span { flex: 1; color: var(--muted); white-space: nowrap; }
 .slot { overflow: hidden; }
 .device { position: relative; overflow: hidden; transform-origin: 0 0; background: #fff; }
+.opening { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font: 400 16px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--muted); }
+.live { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: pointer; }
 /* While a picture is taken, only the page and the red box stay visible. */
 :host([data-picture]) .box, :host([data-picture]) .title .close { visibility: hidden; }
 .ring {
@@ -137,7 +139,7 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 
 footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px 16px; }
 footer button { min-height: 40px; padding: 0 16px; border-radius: 20px; font-weight: 600; }
-.main { flex: 1; background: var(--ink); color: #fff; }
+.main { flex: 1 0 auto; background: var(--ink); color: #fff; }
 .main:hover { background: #3a3430; }
 .grow { flex: 1 0 auto; }
 .side { border: 1px solid #cfc9be; }

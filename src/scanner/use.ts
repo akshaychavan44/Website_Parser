@@ -1,18 +1,18 @@
 import type { OpenFrame } from '../frame';
 import { issue, repeatedPenalty, scoreFromIssues } from '../score';
 import { screenById, type Screen } from '../screens';
-import type { CategoryResult, Issue, PageError, Place, ScanOptions } from '../types';
+import type { CategoryResult, Issue, Place, ScanOptions } from '../types';
 import { looksLikeFile, toSafeSameSiteUrl } from '../urls';
 import { isVisible, shortUrl } from './dom';
-import { ownErrors } from './errors';
 import { checkForms } from './forms';
+import { formIssues, tryForms, type TriedForm } from './try-forms';
 import { isBrokenStatus, linkStatus } from './links';
 import { placeOf } from './place';
-import { isStillSafe, openSafeCopy, press, wait, type Reaction } from './press';
+import { forgetFailures, isStillSafe, nameOf, openSafeCopy, press, SHARED_PARTS, siteCrashes, wait, type Reaction } from './press';
 import { isChosen, isCloseButton, isMenuButton, isSafeToPress, mayDoNothing } from './use-words';
 
 const HOLDER_TAG = 'webaudit-use';
-const TIME_LIMIT_MS = 25_000;
+const TIME_LIMIT_MS = 35_000;
 const MAX_BUTTONS = 15;
 const MAX_LINKS = 8;
 /** Items that did nothing are tried again in a fresh copy, with more patience. */
@@ -23,15 +23,11 @@ const MENU_MOVE_MS = 600;
 const TOP_AREA = 200;
 
 const BUTTONS = 'button, [role="button"], input[type="button"]';
-/** Crashes caused by the limits of the hidden copy, not by the website. */
-const COPY_LIMITS = /SecurityError|sandbox|permission|cross-origin|Failed to fetch|NetworkError|Content Security Policy/i;
 
 type Kind = 'button' | 'link';
 interface Target { kind: Kind; element: Element; place: Place }
 interface Tried extends Target { reaction: Reaction }
 
-const nameOf = (element: Element) =>
-  (element.textContent?.trim() || element.getAttribute('aria-label') || element.getAttribute('title') || (element as HTMLInputElement).value || '');
 const classesOf = (element: Element) => element.getAttribute('class') ?? '';
 const labelOf = (element: Element) =>
   `${element.id} ${element.getAttribute('aria-label') ?? ''} ${element.getAttribute('title') ?? ''}`;
@@ -66,8 +62,6 @@ function hasHoverMenu(element: Element): boolean {
   const neighbours = [...(element.parentElement?.children ?? [])].filter((other) => other !== element);
   return neighbours.some((other) => !isVisible(other) && (other.matches('a, button, li') || other.querySelector('a, button, li')) && isStyledByPointing(other));
 }
-
-const SHARED_PARTS = 'header, nav, footer';
 
 function buttonsToTry(page: Document, withShared: boolean): Element[] {
   const seen = new Set<string>();
@@ -104,18 +98,15 @@ function menuLinksToTry(page: Document): Element[] {
   }).slice(0, MAX_LINKS);
 }
 
-const siteCrashes = ({ crashes }: Reaction): PageError[] =>
-  ownErrors(crashes, location.origin).filter(({ message }) => !COPY_LIMITS.test(message));
-
 /** In a row of choices, the chosen one only reacts after another one is pressed. */
 async function reactsAfterNeighbour(copy: OpenFrame, element: Element, withShared: boolean): Promise<boolean> {
   const row = element.parentElement;
   const neighbours = buttonsToTry(copy.view.document, withShared).filter((other) =>
     other !== element && (other.parentElement === row || (row !== null && other.parentElement?.parentElement === row.parentElement)));
   for (const neighbour of neighbours.slice(0, 2)) {
-    await press(copy, neighbour, FIRST_WAIT_MS);
+    await press(copy.view, neighbour, FIRST_WAIT_MS);
     if (!isStillSafe(copy) || !element.isConnected) return true; // It was replaced, so the row works.
-    if ((await press(copy, element, FIRST_WAIT_MS)).reacted) return true;
+    if ((await press(copy.view, element, FIRST_WAIT_MS)).reacted) return true;
   }
   return false;
 }
@@ -138,7 +129,7 @@ async function tryItems(parent: Node, withShared: boolean, deadline: number): Pr
     if (Date.now() > deadline || !isStillSafe(copy)) break;
     // An earlier press may have hidden or replaced it.
     if (!target.element.isConnected || !isVisible(target.element)) continue;
-    const reaction = await press(copy, target.element, FIRST_WAIT_MS);
+    const reaction = await press(copy.view, target.element, FIRST_WAIT_MS);
     if (reaction.reacted && siteCrashes(reaction).length === 0) tried.push({ ...target, reaction });
     else suspects.push(target);
   }
@@ -150,7 +141,7 @@ async function tryItems(parent: Node, withShared: boolean, deadline: number): Pr
     if (!copy) break;
     const element = target.place.selector ? copy.view.document.querySelector(target.place.selector) : null;
     if (element && isVisible(element) && nameOf(element) === nameOf(target.element)) {
-      const reaction = await press(copy, element, SECOND_WAIT_MS);
+      const reaction = await press(copy.view, element, SECOND_WAIT_MS);
       if (!reaction.reacted && reaction.crashes.length === 0 && target.kind === 'button') {
         reaction.reacted = await reactsAfterNeighbour(copy, element, withShared);
       }
@@ -190,7 +181,7 @@ async function openAndClose(copy: OpenFrame, screen: Screen, waitMs: number): Pr
   if (!button) return null;
   const place: Place = { ...placeOf(button), screens: [screen.id] };
   const before = linksOnScreen(view);
-  const opened = await press(copy, button, waitMs);
+  const opened = await press(copy.view, button, waitMs);
   if (!opened.reacted) return hasHoverMenu(button) ? null : { state: 'does not open', place };
 
   // Background tabs do not play the opening movement, so closing cannot be judged there.
@@ -203,19 +194,19 @@ async function openAndClose(copy: OpenFrame, screen: Screen, waitMs: number): Pr
     await wait(MENU_MOVE_MS);
     return !isStillSafe(copy) || linksOnScreen(view) < open;
   };
-  await press(copy, button, waitMs);
+  await press(copy.view, button, waitMs);
   if (await isClosed()) return { state: 'works', place };
   const closers = [...page.querySelectorAll(BUTTONS)].filter((element) =>
     element !== button && isVisible(element) && !element.closest('form') && (isCloseButton(nameOf(element)) || isCloseButton(codeOf(element))));
   for (const closer of closers.slice(0, 2)) {
-    await press(copy, closer, waitMs);
+    await press(copy.view, closer, waitMs);
     if (await isClosed()) return { state: 'works', place };
   }
   for (const type of ['keydown', 'keyup']) {
     (page.activeElement ?? page.body).dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
   }
   if (await isClosed()) return { state: 'works', place };
-  await press(copy, page.body, waitMs);
+  await press(copy.view, page.body, waitMs);
   if (await isClosed()) return { state: 'works', place };
   return { state: 'does not close', place };
 }
@@ -299,8 +290,8 @@ function useIssues(tried: Tried[], menu: MenuResult, missing: Place[]): Issue[] 
 }
 
 export async function scanUse(what: ScanOptions['press'] = 'everything'): Promise<CategoryResult> {
-  if (what === 'nothing') return { id: 'use', score: null, issues: [] };
   const withShared = what === 'everything';
+  forgetFailures();
   const { forms, issues } = checkForms();
   const deadline = Date.now() + TIME_LIMIT_MS;
   const holder = document.createElement(HOLDER_TAG);
@@ -309,9 +300,12 @@ export async function scanUse(what: ScanOptions['press'] = 'everything'): Promis
   document.documentElement.append(holder);
   let tried: Tried[] | null;
   let menu: MenuResult = null;
+  let sent: TriedForm[] = [];
   try {
+    // One after another, because a busy computer makes working buttons look dead. The many buttons go last, in case time runs out.
+    if (forms > 0) sent = await tryForms(inside, withShared, deadline);
+    if (withShared && Date.now() < deadline) menu = await checkMenu(inside, deadline);
     tried = await tryItems(inside, withShared, deadline);
-    if (tried && withShared && Date.now() < deadline) menu = await checkMenu(inside, deadline);
   } finally {
     holder.remove();
   }
@@ -323,14 +317,15 @@ export async function scanUse(what: ScanOptions['press'] = 'everything'): Promis
       note: 'Buttons could not be tried safely on this page, so only the forms were read.',
     };
   }
-  issues.push(...useIssues(tried, menu, await missingPages(tried)));
+  issues.push(...useIssues(tried, menu, await missingPages(tried)), ...formIssues(sent));
   const pressed = tried.length + (menu ? 1 : 0);
   if (pressed === 0 && forms === 0) {
     return { id: 'use', score: null, issues, note: 'Nothing on this page could be tried safely.' };
   }
   return {
     id: 'use', score: scoreFromIssues(issues), issues,
-    note: `Buttons and menu links tried: ${pressed}, in a hidden copy of the page. Forms read: ${forms}. ` +
-      'Buttons such as Buy, Delete or Log out are never pressed, and forms are never sent.',
+    note: `Buttons and menu links tried: ${pressed}, in a hidden copy of the page. Forms read: ${forms}` +
+      `${sent.length > 0 ? `, and tried there with made-up answers: ${sent.length}` : ''}. ` +
+      'Buttons such as Buy, Delete or Log out are never pressed, and nothing is ever sent to the website.',
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isChosen, isCloseButton, isMenuButton, isSafeToPress, mayDoNothing } from '../../src/scanner/use-words';
+import { isChosen, isCloseButton, isMenuButton, isSafeToFill, isSafeToPress, isSendButton, mayDoNothing } from '../../src/scanner/use-words';
 
 describe('buttons that are never pressed', () => {
   it.each(['Buy now', 'Add to cart', 'Delete account', 'Log out', 'Logout', 'Sign up', 'Send message', 'Submit', 'Accept all', 'Subscribe', 'खरीदें', 'Удалить', '', '→'])(
@@ -12,6 +12,16 @@ describe('buttons that are never pressed', () => {
   it('is not fooled by styling classes', () => {
     expect(isSafeToPress('View gallery', 'btn btn-block md:order-1 inline-block clearfix')).toBe(true);
   });
+});
+
+it('never fills in forms about money, accounts or changes', () => {
+  expect(['Pay now', 'Log in', 'Place order', 'Save profile', 'Delete account', 'cardNumber', 'Search', 'Apply coupon'].some(isSafeToFill)).toBe(false);
+  expect(['Send message name email', 'Subscribe', 'Contact us phone'].every(isSafeToFill)).toBe(true);
+});
+
+it('knows send buttons', () => {
+  expect(['Send', 'Submit', 'Get in touch', 'Book a call'].every(isSendButton)).toBe(true);
+  expect(['Show password', 'More options'].some(isSendButton)).toBe(false);
 });
 
 it('knows buttons for which doing nothing can be right', () => {

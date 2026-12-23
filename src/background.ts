@@ -1,13 +1,15 @@
 import { AI_KEY, ASK_AI, CHECK_KEY, HAS_KEY, OPEN_SETTINGS, type AiReply, type AiRequest, type KeyReply } from './ai/messages';
 import { askAi, checkKey } from './ai/ask';
 import { CrawlQueue } from './crawl';
-import { savePictures, saveScan } from './history/store';
+import { deleteScans, savePictures, saveScan } from './history/store';
 import { keepReport } from './keep-report';
+import { listenForPhones } from './phone-tab';
 import { buildReport } from './report';
+import { isRiskyUrl } from './urls';
 import type { CompanyReport } from './company-report';
 import {
-  CAPTURE, OPEN_DASHBOARD, OPEN_REPORT, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT, START_GUARD,
-  type CaptureAnswer, type CaptureRequest, type LinkStatuses, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type ScanOptions, type WorkerToPanel,
+  ALLOW_COPY, CAPTURE, FIND_ERRORS, OPEN_DASHBOARD, OPEN_REPORT, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT, START_GUARD,
+  type AllowCopyRequest, type CaptureAnswer, type CaptureRequest, type ErrorsAnswer, type LinkStatuses, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type ScanOptions, type WorkerToPanel,
 } from './types';
 
 const PAGE_LOAD_TIMEOUT_MS = 20_000;
@@ -120,17 +122,30 @@ chrome.runtime.onMessage.addListener((message: CaptureRequest | OpenReportReques
 
 // ---- My websites --------------------------------------------------------------
 
-chrome.runtime.onMessage.addListener((message: { type: typeof SAVE_SCAN; report: Report } | { type: typeof OPEN_DASHBOARD }, sender, respond) => {
+chrome.runtime.onMessage.addListener((message: { type: typeof SAVE_SCAN; report: Report; replaces?: number | null } | { type: typeof OPEN_DASHBOARD }, sender, respond) => {
   const { tab } = sender;
   if (sender.id !== chrome.runtime.id || !tab) return false;
   if (message.type === SAVE_SCAN) {
     // A private window promises to leave nothing behind.
-    const saving = tab.incognito ? Promise.resolve(null) : saveScan(message.report);
+    const { report, replaces } = message;
+    const save = async () => {
+      const id = await saveScan(report);
+      if (typeof replaces === 'number') await deleteScans([replaces]);
+      return id;
+    };
+    const saving = tab.incognito ? Promise.resolve(null) : save();
     saving.then((id) => respond({ id } satisfies SaveAnswer), (error: unknown) => respond({ error: String(error) } satisfies SaveAnswer));
     return true;
   }
   if (message.type === OPEN_DASHBOARD) {
-    void chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html'), windowId: tab.windowId, index: tab.index + 1 });
+    chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html'), windowId: tab.windowId, index: tab.index + 1 }).then(
+      () => respond(true),
+      (error: unknown) => {
+        console.warn('WebAudit AI could not open My websites', error);
+        respond(false);
+      },
+    );
+    return true;
   }
   return false;
 });
@@ -174,6 +189,57 @@ chrome.runtime.onMessage.addListener((message: { type?: string }, sender, respon
   });
   return true;
 });
+
+// ---- Websites that do not allow a hidden copy ----------------------------------
+
+// Such a website tells browsers not to show it inside another page. That protects its visitors from other websites,
+// so it is only lifted for the website inside itself, in the tab being checked, while the copy loads.
+const copiesLoading = new Map<number, number>();
+const COPY_LOAD_LIMIT_MS = 30_000;
+
+async function allowCopy(tabId: number, hostname: string, isAllowed: boolean): Promise<void> {
+  const loading = Math.max(0, (copiesLoading.get(tabId) ?? 0) + (isAllowed ? 1 : -1));
+  copiesLoading.set(tabId, loading);
+  if (loading > 1 || (loading === 1 && !isAllowed)) return;
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [tabId],
+    addRules: loading === 0 ? [] : [{
+      id: tabId,
+      condition: { tabIds: [tabId], resourceTypes: ['sub_frame'], requestDomains: [hostname], initiatorDomains: [hostname] },
+      action: {
+        type: 'modifyHeaders',
+        responseHeaders: ['x-frame-options', 'content-security-policy'].map((header) => ({ header, operation: 'remove' as const })),
+      },
+    }],
+  });
+}
+
+// Nothing is loading when this file starts, so whatever is left is from a check that was cut off.
+void chrome.declarativeNetRequest.getSessionRules().then((left) =>
+  (left.length > 0 && copiesLoading.size === 0 ? chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: left.map(({ id }) => id) }) : undefined));
+
+chrome.runtime.onMessage.addListener((message: AllowCopyRequest, sender, respond) => {
+  const tabId = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || !tabId || !sender.origin || message.type !== ALLOW_COPY) return false;
+  const { hostname } = new URL(sender.origin);
+  allowCopy(tabId, hostname, message.isAllowed).then(() => respond(true), (error: unknown) => {
+    console.warn('WebAudit AI could not open a hidden copy', error);
+    respond(false);
+  });
+  if (message.isAllowed) {
+    // In case the page is closed before it says that it is done.
+    setTimeout(() => {
+      if (!copiesLoading.get(tabId)) return;
+      copiesLoading.set(tabId, 1);
+      void allowCopy(tabId, hostname, false);
+    }, COPY_LOAD_LIMIT_MS);
+  }
+  return true;
+});
+
+// ---- Phone mode ----------------------------------------------------------------
+
+listenForPhones();
 
 // ---- Whole website scan ----------------------------------------------------
 
@@ -221,6 +287,42 @@ async function scanInNewTab(
   }
 }
 
+/** Notes the errors of every page of the website that opens while `work` runs. */
+async function withRecorder<T>(tabId: number, origin: string, work: () => Promise<T>): Promise<T> {
+  const id = `recorder-${tabId}`;
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => undefined); // Left by a crash.
+    await chrome.scripting.registerContentScripts([{
+      id, matches: [sitePattern(origin)], js: ['recorder.js'],
+      runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false,
+    }]);
+    return await work();
+  } finally {
+    await chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => undefined);
+  }
+}
+
+/** The open page has already loaded, so its errors can only be caught by opening it again. Needs `withRecorder`. */
+async function findErrors(url: string, tab: chrome.tabs.Tab, isCancelled: () => boolean): Promise<ErrorsAnswer> {
+  const again = await scanInNewTab(url, tab.windowId, tab.index + 1, { onlyErrors: true }, isCancelled);
+  return again.categories.find(({ id }) => id === 'errors') ?? null;
+}
+
+chrome.runtime.onMessage.addListener((message: { type: typeof FIND_ERRORS }, sender, respond) => {
+  const { tab, origin, url } = sender;
+  if (sender.id !== chrome.runtime.id || message.type !== FIND_ERRORS || !tab?.id || !origin || !url) return false;
+  const tabId = tab.id;
+  const find = async (): Promise<ErrorsAnswer> => {
+    if (isRiskyUrl(new URL(url)) || !(await chrome.permissions.contains({ origins: [sitePattern(origin)] }))) return null;
+    return withRecorder(tabId, origin, () => findErrors(url, tab, () => false));
+  };
+  find().then(respond, (error: unknown) => {
+    console.warn('WebAudit AI could not check the open page for code errors', error);
+    respond(null);
+  });
+  return true;
+});
+
 const isBroken = (statuses: LinkStatuses, url: string) => (statuses[url] ?? 0) >= 400;
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -241,17 +343,8 @@ chrome.runtime.onConnect.addListener((port) => {
   const isCancelled = () => stopped || !connected;
 
   async function run(firstPage: PageReport): Promise<void> {
-    const recorder = `recorder-${tab?.id}`;
-    try {
-      await chrome.scripting.unregisterContentScripts({ ids: [recorder] }).catch(() => undefined); // Left by a crash.
-      await chrome.scripting.registerContentScripts([{
-        id: recorder, matches: [sitePattern(origin ?? '')], js: ['recorder.js'],
-        runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false,
-      }]);
-      await visitPages(firstPage);
-    } finally {
-      await chrome.scripting.unregisterContentScripts({ ids: [recorder] }).catch(() => undefined);
-    }
+    if (!tab?.id || !origin) return;
+    await withRecorder(tab.id, origin, () => visitPages(firstPage));
   }
 
   async function visitPages(firstPage: PageReport): Promise<void> {
@@ -266,12 +359,10 @@ chrome.runtime.onConnect.addListener((port) => {
     let pagesSkipped = 0;
     queue.add(firstPage.links);
 
-    // The open page has already loaded, so its code errors can only be caught by opening it again.
     send({ type: 'progress', current: 1, total: queue.total, url: firstPage.url });
     try {
-      const again = await scanInNewTab(firstPage.url, tab.windowId, tab.index + 1, { knownLinks: statuses, press: 'nothing' }, isCancelled);
-      firstPage.categories = firstPage.categories.map((category) =>
-        category.id === 'errors' ? again.categories.find(({ id }) => id === 'errors') ?? category : category);
+      const errors = await findErrors(firstPage.url, tab, isCancelled);
+      firstPage.categories = firstPage.categories.map((category) => (category.id === 'errors' ? errors ?? category : category));
     } catch (error) {
       if (!isCancelled()) console.warn('WebAudit AI could not check the open page for code errors', error);
     }

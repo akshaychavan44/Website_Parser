@@ -1,3 +1,4 @@
+import type { LayoutProblem } from './scanner/layout';
 import type { ScreenId } from './screens';
 
 export const CATEGORY_IDS = ['links', 'use', 'errors', 'mobile', 'design', 'speed', 'security', 'accessibility'] as const;
@@ -49,6 +50,8 @@ export interface CategoryResult {
   issues: Issue[];
   note?: string;
   screens?: ScreenResult[];
+  /** The rest of this check needs the page to be opened again. */
+  needsReopening?: boolean;
 }
 
 /** Link address -> HTTP status; 0 means the check gave no answer. */
@@ -91,7 +94,9 @@ export interface Report {
 export interface ScanOptions {
   knownLinks?: LinkStatuses;
   /** What to press. The top and bottom are shared by all pages, so a website scan tries them only on the first. */
-  press?: 'everything' | 'main-part' | 'nothing';
+  press?: 'everything' | 'main-part';
+  /** Only looks for errors that happened while the page opened. */
+  onlyErrors?: boolean;
 }
 
 export type PanelToWorker =
@@ -118,6 +123,44 @@ export const CAPTURE = 'capture-page';
 export const OPEN_REPORT = 'open-report';
 export const SAVE_SCAN = 'save-scan';
 export const OPEN_DASHBOARD = 'open-dashboard';
+export const FIND_ERRORS = 'find-page-errors';
+/** null when Chrome has no permission to open the website by itself. */
+export type ErrorsAnswer = CategoryResult | null;
+export const ALLOW_COPY = 'allow-hidden-copy';
+export interface AllowCopyRequest { type: typeof ALLOW_COPY; isAllowed: boolean }
+
+export const CHECK_PHONES = 'check-phones';
+export interface CheckPhonesRequest { type: typeof CHECK_PHONES; url: string }
+/** What was measured at one screen size. */
+export interface ScreenLook {
+  problems: LayoutProblem[];
+  menu: { links: number; canOpen: boolean; place: Place | null };
+  /** False when phones would show a tiny copy of the computer page. */
+  isSetUpForPhones: boolean;
+}
+export interface PhoneLook {
+  id: ScreenId;
+  first: ScreenLook;
+  /** Opened once more from the start; null when nothing looked wrong or there was no time. */
+  again: ScreenLook | null;
+}
+/** null when Chrome's phone mode cannot be used. */
+export type PhonesAnswer = PhoneLook[] | null;
+
+export const PHONE_PORT = 'phone-view';
+export type PanelToPhone =
+  | { type: 'open'; url: string; screen: ScreenId }
+  | { type: 'touch'; kind: 'touchStart' | 'touchMove' | 'touchEnd'; x: number; y: number }
+  | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number }
+  | { type: 'point'; id: number; selector: string; appearMs: number; isCalm: boolean }
+  | { type: 'is-shown'; id: number }
+  | { type: 'stop' };
+export type PhoneToPanel =
+  | { type: 'ready' }
+  | { type: 'failed' }
+  /** A JPEG in base64. Chrome sometimes photographs the whole window, `width` by `height`, with the phone in its top left corner. */
+  | { type: 'frame'; data: string; width: number; height: number }
+  | { type: 'answer'; id: number; value: boolean };
 
 /** `id` is null when nothing is kept on purpose, as in a private window. */
 export type SaveAnswer = { id: number | null } | { error: string };
@@ -142,8 +185,20 @@ export const PANEL_TAG = 'webaudit-panel';
 export const START_GUARD = 'webaudit-start-guard';
 /** Marks the hidden copy that buttons are tried in; its value becomes GUARD_READY once pressing is safe. */
 export const GUARD_MARK = 'data-webaudit-guard';
+/** The mark of a copy in which forms are filled in, which is locked even tighter. */
+export const GUARD_FORMS = 'forms';
 export const GUARD_READY = 'ready';
 export const USE_EVENT = 'webaudit-use';
+
+/** Asks the guard to fill in and send the form with this number. */
+export const FILL_FORM = 'webaudit-fill-form';
+export const FORM_RESULT = 'webaudit-form-result';
+
+export interface FormResult {
+  /** "nowhere" when the answers only end up in the address of the same page. */
+  state: 'works' | 'does nothing' | 'crashes' | 'nowhere';
+  crash?: PageError;
+}
 
 /** What the guard saw happen in the hidden copy. */
 export type UseSignal =
@@ -151,6 +206,8 @@ export type UseSignal =
   | { kind: 'acted' }
   /** The website used something that is not allowed in the copy. */
   | { kind: 'stopped' }
+  /** A form was sent, as far as the copy allows. `byCode` when the website's own code took over. */
+  | { kind: 'sent'; byCode: boolean }
   /** The address is missing when it was a form. */
   | { kind: 'moved'; url: string | null }
   | { kind: 'crash'; error: PageError };

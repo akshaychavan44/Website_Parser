@@ -1,5 +1,6 @@
 import { opacityOfColor } from './scanner/dom';
 import type { Screen } from './screens';
+import { ALLOW_COPY, type AllowCopyRequest } from './types';
 import { isRiskyUrl } from './urls';
 
 const LOADING_POLL_MS = 200;
@@ -12,12 +13,33 @@ export function resizeFrame(frame: HTMLIFrameElement, { width, height }: Pick<Sc
   frame.style.setProperty('height', `${height}px`);
 }
 
+/** What is known about this website's rule against being shown inside another page. */
+let rule: 'none seen' | 'can be lifted' | 'cannot be lifted' = 'none seen';
+
+const allowCopy = (isAllowed: boolean) =>
+  chrome.runtime.sendMessage<AllowCopyRequest, boolean>({ type: ALLOW_COPY, isAllowed }).catch(() => false);
+
 /** Opens the current page again at another screen size. null when the site blocks that or is too slow. */
-export async function openFrame(parent: Node, screen: Screen): Promise<OpenFrame | null> {
-  if (isRiskyUrl(new URL(location.href))) return null;
+export async function openFrame(parent: Node, screen: Screen, withForms = false): Promise<OpenFrame | null> {
+  if (isRiskyUrl(new URL(location.href)) || rule === 'cannot be lifted') return null;
+  if (rule === 'none seen') {
+    const opened = await tryToOpen(parent, screen, withForms);
+    if (opened !== 'refused') return opened;
+  }
+  // The rule protects against other websites. Here the website is only shown inside itself, in this tab, for a moment.
+  try {
+    const opened = await allowCopy(true) ? await tryToOpen(parent, screen, withForms) : 'refused';
+    rule = opened === 'refused' ? 'cannot be lifted' : 'can be lifted';
+    return opened === 'refused' ? null : opened;
+  } finally {
+    void allowCopy(false);
+  }
+}
+
+async function tryToOpen(parent: Node, screen: Screen, withForms: boolean): Promise<OpenFrame | 'refused' | null> {
   const frame = document.createElement('iframe');
   // No pop-ups, alerts, sound or taking over the tab.
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  frame.setAttribute('sandbox', `allow-scripts allow-same-origin${withForms ? ' allow-forms' : ''}`);
   frame.allow = "autoplay 'none'; camera 'none'; microphone 'none'; geolocation 'none'";
   frame.title = `${screen.name} view`;
   frame.style.setProperty('border', '0');
@@ -33,7 +55,6 @@ export async function openFrame(parent: Node, screen: Screen): Promise<OpenFrame
   try {
     await loaded;
     const view = frame.contentWindow;
-    // Reading a page that refused to open in a frame throws or gives an empty page.
     if (view && view.location.origin === location.origin && view.document.readyState !== 'loading' &&
       view.document.body?.childElementCount) {
       // Phones do not lose width to a scroll bar.
@@ -41,7 +62,9 @@ export async function openFrame(parent: Node, screen: Screen): Promise<OpenFrame
       return { frame, view };
     }
   } catch {
-    // Falls through to "not allowed".
+    // Only the error page Chrome shows instead of a refused page cannot be read.
+    frame.remove();
+    return 'refused';
   }
   frame.remove();
   return null;

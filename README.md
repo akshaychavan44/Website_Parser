@@ -10,8 +10,11 @@ turn a score orange or red.
 
 - **Six screen sizes:** the page is opened as a small phone, phone, large phone, tablet, laptop and desktop,
   and checked for sideways scrolling, overlapping or cut-off items, squeezed text, stretched pictures and missing menus.
+  The three phones use Chrome's own phone mode, the same one as in its developer tools, so websites show their real phone
+  page. Click a phone size to see it live, scroll it and tap in it.
 - **Buttons & Forms:** presses buttons, menu links and the phone menu in a hidden copy of the page, and finds ones that
-  do nothing, crash or open a missing page. Forms are read for mistakes, never filled in or sent.
+  do nothing, crash or open a missing page. Contact and sign-up forms are filled with made-up answers in that copy, to see
+  whether their button works. Nothing is ever sent. Login, payment, search and upload forms are only read.
 - **Show me / Save picture:** points at a bug (at the screen size where it happens) and saves a picture of it.
 - **Copy for Gemini:** copies a bug with a ready question, to paste into "Ask Gemini" in Chrome. Free, no key needed.
 - **Explain with AI (optional, paid):** explains one bug in simple words and suggests the code to fix it. Needs your own Claude API key.
@@ -55,6 +58,12 @@ The **Explain with AI** button then appears on bugs. The key is checked, then sa
 - `src/scanner/` runs inside the page. One file per score; each problem takes points off 100.
 - `src/scanner/use.ts` presses buttons in a hidden copy. `src/guard.ts` makes that safe: the browser blocks sending data,
   sending forms and leaving the page. If the guard cannot start, nothing is pressed.
+- `src/scanner/fill-form.ts` fills in forms. It must run inside the locked copy: Chrome does not apply the lock to requests
+  that the extension's separate code sets off.
+- Some websites forbid being shown inside another page. `src/background.ts` lifts that rule only for the website inside itself,
+  in the tab being checked, while the hidden copy loads.
+- `src/phone-tab.ts` opens the page in a background tab in Chrome's phone mode (the `debugger` permission), and
+  `src/phone-page.ts` measures it there. While it is open, Chrome shows a "started debugging this browser" bar.
 - `src/scanner/use-words.ts` lists buttons that are never pressed, such as Buy, Delete and Log out.
 - `src/panel/` draws the box, the screen-size view and takes pictures.
 - `src/report-page/` is the company report. `src/dashboard-page/` is My websites.
@@ -67,16 +76,19 @@ The **Explain with AI** button then appears on bugs. The key is checked, then sa
 ## Limits
 
 - Scores come from this project's own rules. 100 means "passed our checks", not "perfect" or "cannot be hacked".
-- Screen sizes are tested in a hidden frame. Sites that block frames are only checked at your window size.
+- Phone mode acts like Chrome on an Android phone. Safari on an iPhone, and a phone's own fonts and address bar, can still look a little different.
+- If Chrome refuses phone mode, for example because its bar was cancelled, phones are checked in a narrow window and the results say so.
+- Tablet, laptop and desktop sizes, and trying the phone menu, use a hidden copy of the page. A few websites do not open there.
+- The `debugger` permission is a strong one. Chrome warns about it when the extension is installed, and it only gets used on tabs the extension opens itself.
 - Pictures can only be taken of the page you have open, not of other pages found by a whole website scan.
   Items hidden in a closed menu or slider get no picture, and the report page tells you how many are missing.
 - A company report's own page works until Chrome is closed. Open it again from My websites, or save the PDF. Changes typed into it are not saved.
 - Removing the extension deletes the saved scans, so save a backup first. Backups do not include pictures.
 - The 50 newest scans of each website are kept. Pictures are saved only for scans with a company report.
-- Code errors happen while a page loads, so they are only caught by a whole website scan.
+- Code errors happen while a page loads, so the page is opened once more in a background tab. Chrome asks for permission once per website.
 - Up to 15 buttons and 8 menu links are tried per page. Buttons inside forms, and ones named in another alphabet, are skipped.
   A whole website scan tries the shared top and bottom of the pages only once.
-- A website's own form checks that run when sending cannot be seen, because forms are never sent.
+- Forms are tried without sending, so whether a message really arrives cannot be seen. Forms with a robot test are often skipped.
 - On pages with constant movement, such as a running slider, a button that does nothing may be missed.
 - AI answers can be wrong, and are not added to the company report. Only bugs on the page you have open are sent with their code.
 - Links to other websites are not checked, and pages nothing links to are not found.

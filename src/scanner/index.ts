@@ -36,6 +36,10 @@ function pageLoaded(): Promise<void> {
 globalThis.__webauditScan = async (options = {}) => {
   await pageLoaded();
   const url = location.href;
+  if (options.onlyErrors) {
+    markScanStart();
+    return { url, status: 0, overall: null, categories: [await attempt('errors', scanErrors)], links: [], linkStatuses: {} };
+  }
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   const status = navigation?.responseStatus ?? 0;
   let links: string[] = [];

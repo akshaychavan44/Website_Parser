@@ -1,7 +1,7 @@
 import { issue, repeatedPenalty, scoreFromIssues } from '../score';
 import type { CategoryResult, Issue } from '../types';
 import { isVisible } from './dom';
-import { findLayoutProblems, type LayoutType } from './layout';
+import { findLayoutProblems, isSetUpForPhones, type LayoutType } from './layout';
 import { placesOf } from './place';
 import { checkScreens } from './screen-check';
 
@@ -11,7 +11,7 @@ const LAYOUT_BUGS: Record<LayoutType, LayoutBug> = {
   wide: {
     severity: 'high', penalty: 28,
     title: 'Page is too wide for the screen',
-    why: 'Visitors can drag the page sideways, and part of it is off the screen.',
+    why: 'Visitors have to drag the page sideways, or their phone makes everything smaller to fit it in.',
     fix: 'Use max-width: 100% on the items below, and avoid fixed widths.',
   },
   'no-menu': {
@@ -116,8 +116,9 @@ function hasScreenSizeRules(): boolean | null {
 export async function scanMobile(): Promise<CategoryResult> {
   const issues: Issue[] = [];
 
-  const viewport = document.querySelector('meta[name="viewport" i]')?.getAttribute('content') ?? '';
-  if (!/width\s*=/.test(viewport) && !/initial-scale/.test(viewport)) {
+  const checked = await checkScreens();
+  const isBlocked = checked === 'blocked';
+  if (!(isBlocked ? isSetUpForPhones(document) : checked.isSetUpForPhones)) {
     issues.push(issue({
       id: 'no-viewport', kind: 'bug', severity: 'high', penalty: 40,
       title: 'Not set up for phones',
@@ -126,8 +127,6 @@ export async function scanMobile(): Promise<CategoryResult> {
     }));
   }
 
-  const checked = await checkScreens();
-  const isBlocked = checked === 'blocked';
   // Without other sizes, at least the visitor's own window can be checked.
   const found = isBlocked ? findLayoutProblems(window, false) : checked.found;
   for (const type of LAYOUT_TYPES) {
@@ -181,6 +180,8 @@ export async function scanMobile(): Promise<CategoryResult> {
     ...(isBlocked ? {} : { screens: checked.screens }),
     note: isBlocked
       ? `Other screen sizes could not be opened (some websites block it), so only your window (${window.innerWidth}px wide) was checked.`
-      : 'Each size was opened and measured. Sizes that looked broken were opened twice to be sure.',
+      : checked.isRealPhone
+        ? "Phones were checked in Chrome's own phone mode, so Chrome shows a \"started debugging\" bar for a moment. Sizes that looked broken were opened twice to be sure."
+        : "Chrome's phone mode could not be used, so phones were checked in a narrow window. A real phone may look different.",
   };
 }

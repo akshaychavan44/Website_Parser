@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { panel, test, type Extension } from './fixtures';
+import { openedTab, panel, test, type Extension } from './fixtures';
 
 const DONE = { timeout: 50_000 };
 type Backup = { scans: { savedAt: number; report: { overall: number; categories: { id: string; issues: { id: string; title: string }[] }[] } }[] };
@@ -57,11 +57,24 @@ test('keeps every scan and shows its bugs again', async ({ site, extension }) =>
   await expect(dashboard.locator('.changes')).toContainText('The same kinds of bugs as before.');
 });
 
+test('says what to do when the background part is out of date', async ({ site, extension }) => {
+  const page = await scan(extension, `${site.url}/good`);
+  // An older background part does not know the message, so nobody answers it.
+  const ignore = (isIgnored: boolean) => extension.worker.evaluate((ignored) => {
+    const tabs = chrome.tabs as unknown as { create: unknown; realCreate?: unknown };
+    tabs.realCreate ??= tabs.create;
+    tabs.create = ignored ? () => Promise.reject(new Error('Out of date')) : tabs.realCreate;
+  }, isIgnored);
+  await ignore(true);
+  await panel(page).getByRole('button', { name: 'My websites' }).click();
+  await expect(panel(page).getByRole('alert')).toContainText('press the reload arrow');
+  await ignore(false);
+});
+
 test('opens the company report again with its pictures', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/covered`);
-  const first = extension.context.waitForEvent('page');
-  await panel(page).getByRole('button', { name: 'Make company report' }).click();
-  const original = await first;
+  const original = await openedTab(extension.context, /report\.html/, () =>
+    panel(page).getByRole('button', { name: 'Make company report' }).click());
   await expect(original.locator('.bug img').first()).toBeVisible(DONE);
   const pictures = await original.locator('.bug img').count();
 

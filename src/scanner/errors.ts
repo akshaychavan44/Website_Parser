@@ -69,7 +69,8 @@ export function scanErrors(): CategoryResult {
       id: 'errors', issues,
       // Half of this check could not run, so finding nothing is not a pass.
       score: issues.length > 0 ? scoreFromIssues(issues) : null,
-      note: 'Code errors happen while a page opens, so they can only be caught by "Scan whole website".',
+      note: 'Code errors happen while a page opens, so the page has to be opened once more to catch them.',
+      needsReopening: true,
     };
   }
   return { id: 'errors', score: scoreFromIssues(issues), issues, note: 'Only errors in the website\'s own code are counted.' };

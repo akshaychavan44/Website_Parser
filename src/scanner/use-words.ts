@@ -9,6 +9,18 @@ const RISKY = new RegExp(`\\b(?:${[
   'upload', 'download', 'install', 'call', 'apply', 'update', 'edit', 'add', 'create',
 ].join('|')})\\b`, 'i');
 
+/** Forms about money, accounts or changing something are read, but never filled in. */
+const RISKY_FORM = new RegExp(`\\b(?:${[
+  'buy', 'pay', 'payment', 'purchase', 'order', 'checkout', 'check out', 'cart', 'basket', 'donate', 'card', 'cvv', 'cvc', 'iban', 'coupon',
+  'log ?in', 'log ?out', 'sign ?in', 'sign ?out', 'password', 'otp', 'delete', 'remove', 'cancel', 'deactivate', 'unsubscribe', 'reset',
+  'save', 'update', 'edit', 'publish', 'upload', 'search', 'filter', 'vote',
+].join('|')})\\b`, 'i');
+
+export const isSafeToFill = (text: string): boolean => !RISKY_FORM.test(words(text.replace(STYLING, ' ')));
+
+export const isSendButton = (name: string): boolean =>
+  /\b(?:send|submit|subscribe|enquir[ey]|inquir[ey]|contact|request|register|sign up|join|apply|get|book|notify|message)\b/i.test(words(name));
+
 /** Doing nothing can be right for these: at the first slide, at the top of the page, or with an empty search box. */
 const MAY_DO_NOTHING = /\b(?:prev(?:ious)?|next|back|slides?|carousel|arrow|top|search|find|go|filter|play|pause|mute|unmute|chat|zoom|refresh)\b/i;
 

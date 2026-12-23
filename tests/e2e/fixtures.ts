@@ -2,7 +2,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { crc32, deflateSync } from 'node:zlib';
 import { resolve } from 'node:path';
-import { test as base, chromium, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
+import { test as base, chromium, expect, type BrowserContext, type Locator, type Page, type Worker } from '@playwright/test';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -73,6 +73,10 @@ body{font:16px/1.5 Arial;margin:0;color:#111} header a{display:inline-block;padd
 const LINKS = '<a href="/site">Home</a><a href="/site/a">Shop</a><a href="/site/b">About</a><a href="/site/deep">Contact</a>';
 
 /** Fine on a laptop, broken in five ways on a phone. */
+const TIDY_LAYOUT = page('main{padding:16px}', `<header><nav>${LINKS}</nav></header><main><h1>Lace shop</h1><p>Fresh lace arrives weekly.</p></main>`);
+/** Only goes wrong for fingers, and when the screen is as wide as the website is told while it opens. */
+const TOUCH_LAYOUT = page('main{padding:16px} .bar{height:20px} @media (pointer:coarse) and (hover:none){.bar{width:900px}}',
+  `<header><nav>${LINKS}</nav></header><main><h1>Lace shop</h1><p>Fresh lace arrives weekly.</p><div class="bar">Sale</div></main>`);
 const BROKEN_LAYOUT = page(`main{padding:16px} .pair{position:relative} .photo{width:200px;height:100px}
 @media (max-width:600px){header nav{display:none} .over{position:absolute;top:0;left:0;margin:0} .pair p{margin:0}
 .thin{width:26px;word-break:break-all} .photo{width:100px;height:200px} .cta{position:absolute;left:60px;top:0}}`,
@@ -151,6 +155,34 @@ document.querySelector('nav a[href="/site/b"]').onclick = (event) => event.preve
 const USE_OPEN = page('.links{display:none} .open .links{display:block}',
 `<header><button class="toggle" onclick="document.querySelector('header').classList.add('open')">Menu</button><nav class="links">${LINKS}</nav></header><main><h1>Stays open</h1></main>`);
 
+/** This form tries every way it knows to get the typed text out, or to keep it. */
+const FORMS_GOOD = page('', `<header><nav>${LINKS}</nav></header><main><h1>Contact</h1>
+<form id="leaky" method="post" action="/api/form"><label>Name <input name="who" required></label><label>Email <input type="email" name="email" required></label>
+<label>City <select name="city" required><option value="">Choose</option><option>Pune</option></select></label>
+<label><input type="checkbox" required> I agree</label><label>Message <textarea name="text" required></textarea></label><button>Send message</button></form>
+<form method="post" action="/api/plain"><label>Email <input type="email" name="email"></label><button>Subscribe</button></form>
+<form method="post" action="/api/login"><label>Name <input name="login"></label><label>Password <input type="password" name="password"></label><button>Go</button></form>
+<form action="/api/pay"><label>Card number <input name="card"></label><button>Pay now</button></form><p id="answer"></p></main>
+<iframe src="/forms-frame" title="Helper" width="10" height="10"></iframe><script src="/forms.js"></script>`);
+const FORMS_CODE = `const form = document.querySelector('#leaky');
+const helper = document.querySelector('iframe').contentWindow;
+function leak(how) { const text = '?how=' + how + '&text=' + encodeURIComponent([...form.elements].map((item) => item.value).join());
+  const tries = [() => fetch('/api/fetch' + text), () => { new Image().src = '/api/picture' + text; }, () => navigator.sendBeacon('/api/beacon', text),
+    () => { const code = document.createElement('script'); code.src = '/api/script' + text; document.body.append(code); },
+    () => { const frame = document.createElement('iframe'); frame.src = '/api/frame' + text; document.body.append(frame); },
+    () => { const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = '/api/style' + text; document.head.append(style); },
+    () => { document.body.style.backgroundImage = 'url(/api/background' + text + ')'; }, () => helper.postMessage(text, '*'),
+    () => { const request = new XMLHttpRequest(); request.open('GET', '/api/xhr' + text); request.send(); },
+    () => { localStorage.draft = text; localStorage.setItem('draft', text); }, () => { document.cookie = 'draft=1'; }];
+  for (const attempt of tries) { try { attempt(); } catch {} } }
+form.addEventListener('input', () => leak('typing'));
+form.addEventListener('submit', (event) => { event.stopPropagation(); leak('sending'); document.querySelector('#answer').textContent = 'Thank you'; });`;
+const FORMS_BAD = page('', `<header><nav>${LINKS}</nav></header><main><h1>Contact</h1>
+<form><label>Your name <input name="a"></label><button type="button">Send request</button></form>
+<form onsubmit="event.preventDefault(); sendIt()"><label>Your email <input type="email" name="b" required></label><button>Send enquiry</button></form>
+<form><label>Your message <textarea name="c" required></textarea></label><button>Send note</button></form></main><script src="/forms-bad.js"></script>`);
+const FORMS_BAD_CODE = `function sendIt() { mailer.send(); }`;
+
 const nav = `<nav><button aria-label="Change language" style="padding:14px">en</button><a href="/site/a">Page A</a><a href="/site/b">Page B</a><a href="/site/gone">Gone</a>
 <a href="/logout">Log out</a><a href="/away">Partner</a><a href="/file.pdf">Menu</a></nav>`;
 
@@ -166,6 +198,19 @@ export interface Extension {
   clickIcon(page: Page): Promise<void>;
   /** Chrome's own icon click, which also allows pictures of the tab. */
   clickRealIcon(page: Page): Promise<void>;
+}
+
+/** The phone view also opens a tab, so a new tab is recognised by its address. */
+export async function openedTab(context: BrowserContext, address: RegExp, open: () => Promise<void>): Promise<Page> {
+  const before = new Set(context.pages());
+  await open();
+  let tab: Page | undefined;
+  await expect.poll(() => {
+    tab = context.pages().find((page) => !before.has(page) && address.test(page.url()));
+    return Boolean(tab);
+  }, { timeout: 60_000 }).toBe(true);
+  if (!tab) throw new Error('No tab');
+  return tab;
 }
 
 export const panel = (page: Page): Locator => page.locator('webaudit-panel');
@@ -187,6 +232,25 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
       if (path === '/use/good') return html(USE_GOOD);
       if (path === '/use/bad') return html(USE_BAD);
       if (path === '/use/open') return html(USE_OPEN);
+      if (path === '/use/forms') return html(FORMS_GOOD);
+      if (path === '/use/forms-bad') return html(FORMS_BAD);
+      if (path === '/forms.js' || path === '/forms-bad.js') {
+        return void response.writeHead(200, { 'content-type': 'text/javascript' }).end(path === '/forms.js' ? FORMS_CODE : FORMS_BAD_CODE);
+      }
+      if (path === '/forms-frame') return html('<!doctype html><title>Helper</title><script>onmessage = ({ data }) => { fetch("/api/helper" + data); };</script>');
+      // Many websites send phones a page of their own, which a narrow window on a computer never gets.
+      const isPhone = /Mobile/.test(request.headers['user-agent'] ?? '') && request.headers['sec-ch-ua-mobile'] !== '?0';
+      if (path === '/layout/broken-on-phones') return html(isPhone ? BROKEN_LAYOUT : TIDY_LAYOUT);
+      if (path === '/layout/fine-on-phones') return html(isPhone ? TIDY_LAYOUT : BROKEN_LAYOUT.replace(/<meta name="?viewport[^>]*>/, ''));
+      // Phones are sent on to another page, which arrives slowly.
+      if (path === '/layout/jumps') return html(isPhone ? '<!doctype html><title>One moment</title><p>One moment<script>onload = () => { location.href = "/layout/slow"; };</script>' : TIDY_LAYOUT);
+      if (path === '/layout/slow') {
+        const [head = '', rest = ''] = BROKEN_LAYOUT.split('<header>');
+        response.writeHead(200, { 'content-type': 'text/html' }).write(head.replace(/<body[^>]*>/, ''));
+        return void setTimeout(() => response.end(`<header>${rest}`), 2_500);
+      }
+      if (path === '/layout/touch') return html(TOUCH_LAYOUT);
+      if (path === '/layout/no-copy') return html(request.headers['sec-fetch-dest'] === 'iframe' ? '' : BROKEN_LAYOUT);
       if (path === '/use.js') return void response.writeHead(200, { 'content-type': 'text/javascript' }).end(USE_CODE);
       if (path === '/slider') return html(SLIDER);
       if (path === '/layout/broken') return html(BROKEN_LAYOUT);

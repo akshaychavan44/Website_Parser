@@ -1,8 +1,8 @@
 import { buildCompanyReport, realBugs } from '../company-report';
 import { buildReport } from '../report';
 import {
-  OPEN_DASHBOARD, OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT,
-  type PageReport, type PanelToWorker, type Report, type SaveAnswer, type WorkerToPanel,
+  FIND_ERRORS, OPEN_DASHBOARD, OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT,
+  type ErrorsAnswer, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type WorkerToPanel,
 } from '../types';
 import { aiActions } from './ai-actions';
 import { FADE_IN_MS, SLIDER_WAIT_MS, Spotlight } from './spotlight';
@@ -23,6 +23,11 @@ const MAX_PICTURES = 12;
 const PLACES_TRIED = 3;
 /** After this the report is made with the pictures taken so far. */
 const PICTURES_TIME_MS = 60_000;
+/** The box is always the newest one, but Chrome keeps the old background part until the extension is reloaded. */
+const OUT_OF_DATE = 'WebAudit AI was updated. Open chrome://extensions, press the reload arrow on WebAudit AI, then reload this page.';
+
+const withErrors = (page: PageReport, errors: ErrorsAnswer): PageReport => (errors
+  ? { ...page, categories: page.categories.map((category) => (category.id === 'errors' ? errors : category)) } : page);
 
 function openPanel(): void {
   // Left over if the extension was updated while a box was open.
@@ -59,6 +64,7 @@ function openPanel(): void {
   }
 
   const pageActions: PageActions = {
+    findErrors: () => void reopenForErrors(),
     showPlace: (place) => spotlight.show(place),
     openScreen: (screen) => spotlight.openScreen(screen),
     async savePicture(place, title) {
@@ -70,19 +76,45 @@ function openPanel(): void {
 
   const actions: Actions = { ai: aiActions(), page: pageActions };
 
+  /** A message above the results, instead of a button that seems to do nothing. */
+  function tell(message: string): void {
+    body.querySelector('.told')?.remove();
+    const told = messageView(message);
+    told.classList.add('told');
+    body.prepend(told);
+    body.scrollTop = 0;
+  }
+
+  async function openDashboard(): Promise<void> {
+    const isOpen = await chrome.runtime.sendMessage({ type: OPEN_DASHBOARD }).catch(() => false) as boolean | undefined;
+    if (!isOpen) tell(OUT_OF_DATE);
+  }
+
+  /** null without permission to open the website, or when it did not work. */
+  const findErrors = () => chrome.runtime.sendMessage<{ type: string }, ErrorsAnswer | undefined>({ type: FIND_ERRORS })
+    .then((errors) => errors ?? null, () => null);
+
+
   /** Results shown now, and where each was saved in "My websites". */
   let current: Report | undefined;
+  let shownPage: PageReport | undefined;
   const saved = new WeakMap<Report, Promise<number | null>>();
 
-  function keep(report: Report): void {
-    const message = { type: SAVE_SCAN, report };
-    const saving = chrome.runtime.sendMessage<typeof message, SaveAnswer>(message).then((answer) => {
+  /** `replaces` is the same scan before something was added to it. */
+  function keep(report: Report, replaces?: Report): void {
+    const send = async () => {
+      const old = replaces ? (await saved.get(replaces)) ?? null : null;
+      const message = { type: SAVE_SCAN, report, replaces: old };
+      return chrome.runtime.sendMessage<typeof message, SaveAnswer | undefined>(message);
+    };
+    const saving = send().then((answer) => {
+      if (!answer) throw new Error('The background part does not know this message');
       if ('error' in answer) throw new Error(answer.error);
       return answer.id;
     });
     saved.set(report, saving.catch((error: unknown) => {
       console.error('WebAudit AI could not save this scan', error);
-      if (open && current === report) body.prepend(messageView('These results could not be saved in "My websites".'));
+      if (open && current === report) tell(`These results could not be saved in "My websites". ${chrome.runtime?.id ? '' : OUT_OF_DATE}`.trim());
       return null;
     }));
   }
@@ -152,6 +184,7 @@ function openPanel(): void {
 
   function showReport(report: Report, firstPage: PageReport, message?: string): void {
     current = report;
+    shownPage = firstPage;
     const siteButton = button(
       report.scope === 'site' ? 'Scan website again' : 'Scan whole website', 'main',
       () => void scanSite(report, firstPage),
@@ -163,7 +196,7 @@ function openPanel(): void {
         ...(realBugs(report).length > 0
           ? [button('Make company report', 'side grow', () => void makeReport(report, firstPage))]
           : []),
-        button('My websites', 'side grow', () => void chrome.runtime.sendMessage({ type: OPEN_DASHBOARD })),
+        button('My websites', 'side grow', () => void openDashboard()),
       ],
     );
   }
@@ -174,7 +207,9 @@ function openPanel(): void {
     show([busyView('Checking this page', 'Trying it on six screen sizes too. This can take up to half a minute.')], []);
     try {
       if (!globalThis.__webauditScan) throw new Error('Scanner is not loaded');
-      const page = await globalThis.__webauditScan();
+      const scanned = await globalThis.__webauditScan();
+      if (!open) return;
+      const page = withErrors(scanned, await findErrors());
       if (!open) return;
       const report = buildReport('page', [page]);
       if (page.status < 400) {
@@ -196,6 +231,31 @@ function openPanel(): void {
           [button('Try again', 'main', () => void scanPage())]);
       }
     }
+  }
+
+  async function reopenForErrors(): Promise<void> {
+    if (!current || !shownPage) return;
+    const [report, page] = [current, shownPage];
+    // Ask first and at once: Chrome links the permission question to this click.
+    const access = chrome.runtime.sendMessage<string, { granted: boolean } | undefined>(REQUEST_ACCESS).catch(() => undefined);
+    show([busyView('Waiting for your permission', 'Chrome may ask to let WebAudit AI open this website by itself.')], []);
+    const answer = await access;
+    if (!open) return;
+    if (!answer?.granted) {
+      showReport(report, page, answer ? 'Permission was not given, so page errors were not checked.' : OUT_OF_DATE);
+      return;
+    }
+    show([busyView('Looking for page errors', 'The page opens once more in a background tab, which closes by itself.')], []);
+    const errors = await findErrors();
+    if (!open) return;
+    if (!errors) {
+      showReport(report, page, 'The page could not be opened again, so page errors were not checked.');
+      return;
+    }
+    const checked = withErrors(page, errors);
+    const complete = buildReport('page', [checked]);
+    showReport(complete, checked);
+    keep(complete, report);
   }
 
   async function scanSite(previous: Report, firstPage: PageReport): Promise<void> {

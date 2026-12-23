@@ -54,8 +54,39 @@ test('works with only the permission Chrome gives for a click on the icon', asyn
   await expect(bugs(page)).toHaveCount(7);
 });
 
-test('presses nothing on a site that blocks the hidden copy', async ({ site, extension }) => {
-  const page = await scan(extension, `${site.url}/layout/no-frames`);
+test('fills in forms with made-up answers, and nothing gets out', async ({ site, extension }) => {
+  const page = await scan(extension, `${site.url}/use/forms`);
+  await expect(bugs(page)).toHaveCount(0);
+  // The login and payment forms are only read.
+  await expect(row(page, 'use')).toContainText('tried there with made-up answers: 2');
+  await page.waitForTimeout(500);
+  expect(site.requests.filter((request) => request.includes('/api/') || request.startsWith('POST'))).toEqual([]);
+  expect(await page.evaluate(() => [localStorage.length, document.cookie])).toEqual([0, '']);
+  expect(await page.locator('#leaky input, #leaky textarea').evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value))).toEqual(['', '', 'on', '']);
+  // Proof that the form really tries: a visitor's own typing does get out.
+  await page.getByLabel('Name').first().fill('x');
+  await expect.poll(() => ['fetch', 'picture', 'beacon', 'script', 'frame', 'style', 'background', 'helper', 'xhr'].filter((way) =>
+    !site.requests.some((request) => request.includes(`/api/${way}`)))).toEqual([]);
+});
+
+test('finds forms that crash, do nothing or lead nowhere', async ({ site, extension }) => {
+  const page = await scan(extension, `${site.url}/use/forms-bad`);
+  const issue = (title: string) => bugs(page).filter({ hasText: title });
+  await expect(issue('Sending a form crashes the website code').locator('li')).toContainText('mailer is not defined (/forms-bad.js, line 1)');
+  await expect(issue('The send button of a form does nothing').locator('.what')).toHaveText(['Button "Send request"']);
+  await expect(issue('A form does not send its answers to anyone').locator('.what')).toHaveText(['Button "Send note"']);
+  await expect(bugs(page)).toHaveCount(3);
+});
+
+test('opens the hidden copy on a website that forbids it elsewhere, and restores its rule', async ({ site, extension }) => {
+  const page = await scan(extension, `${site.url.replace('localhost', '127.0.0.1')}/layout/no-frames`, true);
+  await expect(row(page, 'use')).toContainText('in a hidden copy of the page');
+  await expect(row(page, 'mobile').locator('.screens')).toContainText('problem');
+  expect(await extension.worker.evaluate(() => chrome.declarativeNetRequest.getSessionRules())).toEqual([]);
+});
+
+test('presses nothing when no hidden copy can be made', async ({ site, extension }) => {
+  const page = await scan(extension, `${site.url}/layout/no-copy`);
   await expect(row(page, 'use').locator('.score')).toHaveText('–');
   await expect(row(page, 'use')).toContainText('could not be tried safely');
 });

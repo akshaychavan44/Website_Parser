@@ -8,10 +8,11 @@ const ORDINARY_EMAIL = 'maria.lopez@gmail.com';
 const NEWER_EMAIL = 'maria@lopez.photography';
 const WRONG_EMAIL = 'not an email';
 
-type Field = HTMLInputElement | HTMLTextAreaElement;
+export type Field = HTMLInputElement | HTMLTextAreaElement;
 
-const isTextField = (item: Element): item is Field =>
-  (item instanceof HTMLInputElement || item instanceof HTMLTextAreaElement) && TEXT_TYPES.test(item.type);
+// Checked by name, because elements of the hidden copy belong to another window.
+export const isTextField = (item: Element): item is Field =>
+  /^(?:input|textarea)$/.test(item.localName) && TEXT_TYPES.test((item as Field).type);
 
 /** Tries a value on a loose copy of the box, so nothing is typed into the page. */
 function accepts(field: HTMLInputElement, value: string): boolean {
@@ -22,14 +23,14 @@ function accepts(field: HTMLInputElement, value: string): boolean {
   return copy.validity.valid;
 }
 
-function isEmailBox(field: Field): field is HTMLInputElement {
-  if (!(field instanceof HTMLInputElement) || !/^(?:text|email)$/.test(field.type)) return false;
+export function isEmailBox(field: Field): field is HTMLInputElement {
+  if (field.localName !== 'input' || !/^(?:text|email)$/.test(field.type)) return false;
   if (field.type === 'email') return true;
   const words = [field.name, field.id, field.placeholder, field.autocomplete, ...[...(field.labels ?? [])].map((label) => label.textContent)].join(' ');
   return /e-?mail/i.test(words) && !/phone|mobile|user|\bor\b/i.test(words);
 }
 
-/** Checks the rules of each form by reading them. Forms are never filled in or sent. */
+/** Checks the rules of each form by reading them. `try-forms.ts` fills them in, in a hidden copy. */
 export function checkForms(): { forms: number; issues: Issue[] } {
   const forms = [...document.forms].filter((form) =>
     isVisible(form) && form.getAttribute('role') !== 'search' && [...form.elements].some((item) => isTextField(item) && item.type !== 'password' && isVisible(item)));

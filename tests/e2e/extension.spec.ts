@@ -16,8 +16,8 @@ test('scores a tidy page highly and explains each area', async ({ site, extensio
   await expect(row(page, 'speed').locator('.score')).toHaveText(/^\d+$/);
   await expect(row(page, 'speed')).not.toContainText(/too heavy|bigger than needed|JavaScript|too many files/);
   await expect(panel(page)).toContainText('No real bugs found');
-  // Errors from before the click cannot be seen, so this must not claim a pass.
-  await expect(row(page, 'errors').locator('.score')).toHaveText('–');
+  // Chrome lets the tests open localhost, so the page was opened once more to look for errors.
+  await expect(row(page, 'errors').locator('.score')).toHaveText('100');
   const box = await panel(page).boundingBox();
   const pageWidth = await page.evaluate(() => document.documentElement.clientWidth);
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBe(pageWidth - 16);
@@ -116,7 +116,7 @@ test('finds forgotten samples, crashes and a page too wide for a phone', async (
   await expect(bugs('mobile').locator('h3')).toHaveText(['Page is too wide for the screen']);
   await expect(bugs('mobile').locator('.what')).toHaveText(['Text "Wide price table"']);
   await expect(bugs('mobile').locator('.on')).toHaveText(['Goes wrong on small phone, phone, large phone']);
-  await expect(bugs('errors')).toContainText('/missing.cssError 404');
+  await expect(bugs('errors').filter({ hasText: 'Files the page needs do not load' })).toContainText('/missing.cssError 404');
   await expect(page.locator('webaudit-screens')).toHaveCount(0);
 
   await panel(page).getByRole('button', { name: 'Scan whole website' }).click();
@@ -125,6 +125,41 @@ test('finds forgotten samples, crashes and a page too wide for a phone', async (
     .toContainText('showPrices is not defined');
   await expect(row(page, 'errors')).toContainText('In /crash.js, line 2');
   expect(await extension.worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).toEqual([]);
+});
+
+test('catches page errors by opening the page once more, after asking', async ({ site, extension }) => {
+  const mayOpen = (isAllowed: boolean) => extension.worker.evaluate((allowed) => {
+    const permissions = chrome.permissions as unknown as { contains: unknown; realContains?: unknown };
+    permissions.realContains ??= permissions.contains;
+    permissions.contains = allowed ? permissions.realContains : () => Promise.resolve(false);
+  }, isAllowed);
+  await mayOpen(false);
+  // Errors from before the click cannot be seen, so a tidy page must not claim a pass.
+  const tidy = await extension.context.newPage();
+  await tidy.goto(`${site.url}/good`);
+  await extension.clickIcon(tidy);
+  await expect(panel(tidy).locator('.row')).toHaveCount(8, DONE);
+  await expect(row(tidy, 'errors').locator('.score')).toHaveText('–');
+  await tidy.close();
+
+  const page = await extension.context.newPage();
+  await page.goto(`${site.url}/leftovers`);
+  const tabsBefore = extension.context.pages().length;
+  await extension.clickIcon(page);
+  await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
+  await expect(row(page, 'errors')).not.toContainText('showPrices');
+  await mayOpen(true);
+  await row(page, 'errors').getByRole('button').first().click();
+  await row(page, 'errors').getByRole('button', { name: 'Check page errors' }).click();
+  await expect(row(page, 'errors')).toContainText('showPrices is not defined', DONE);
+  await expect(row(page, 'errors').getByRole('button', { name: 'Check page errors' })).toHaveCount(0);
+  expect(extension.context.pages().length).toBe(tabsBefore);
+  expect(await extension.worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).toEqual([]);
+
+  // With permission it happens by itself.
+  await panel(page).getByRole('button', { name: 'Scan again' }).click();
+  await expect(panel(page).locator('.busy')).toHaveCount(0, DONE);
+  await expect(row(page, 'errors')).toContainText('showPrices is not defined');
 });
 
 test('warns when the address shows an error page', async ({ site, extension }) => {

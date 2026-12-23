@@ -71,6 +71,8 @@ export interface PageActions {
   /** Downloads a picture of a place; false when it could not be taken. */
   savePicture(place: Place, title: string): Promise<boolean>;
   openScreen(screen: ScreenId): Promise<boolean>;
+  /** Opens the page once more to catch errors. Chrome asks for permission first. */
+  findErrors(): void;
 }
 
 function itemOnThisPage(place: Place, url: string): Element | null {
@@ -165,6 +167,14 @@ function screensView(screens: ScreenResult[], page: PageActions | undefined): HT
   }));
 }
 
+function errorsButton(page: PageActions): HTMLElement {
+  const button = h('button', { type: 'button', class: 'reopen' }, 'Check page errors');
+  button.addEventListener('click', (event) => {
+    if (event.isTrusted) page.findErrors(); // Ignore clicks faked by the page.
+  });
+  return button;
+}
+
 function categoryRow(category: ReportCategory, scope: Report['scope'], actions: Actions): HTMLElement {
   const rating = rate(category.score);
   const bugs = category.issues.filter(({ kind }) => kind === 'bug');
@@ -189,6 +199,7 @@ function categoryRow(category: ReportCategory, scope: Report['scope'], actions: 
       h('p', { class: 'note' }, 'Good to have, but not bugs. Visitors will not notice most of these.'),
       ...tips.map((found) => issueView(found, scope, actions))),
     category.note && h('p', { class: 'note' }, category.note),
+    category.needsReopening && actions.page && errorsButton(actions.page),
   );
   button.addEventListener('click', () => {
     details.hidden = !details.hidden;
@@ -236,6 +247,6 @@ export function busyView(title: string, detail: string, percent?: number): Node 
   return h('div', { class: 'busy', role: 'status' }, h('strong', {}, title), h('p', {}, detail), ruler);
 }
 
-export function messageView(text: string): Node {
+export function messageView(text: string): HTMLElement {
   return h('p', { class: 'message', role: 'alert' }, text);
 }

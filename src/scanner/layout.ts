@@ -1,6 +1,6 @@
 // Finds layout mistakes a visitor can see. Each rule looks for clear proof and otherwise stays quiet,
 // because many designs overlap, crop or hide things on purpose.
-import type { Place } from '../types';
+import type { Place, ScreenLook } from '../types';
 import { isVisible, opacityOfColor, shorten } from './dom';
 import { placeOf } from './place';
 
@@ -11,7 +11,7 @@ export interface LayoutProblem {
   place: Place;
 }
 
-export interface MenuState {
+interface MenuState {
   links: number;
   canOpen: boolean;
   header: Element | null;
@@ -129,7 +129,9 @@ class LayoutCheck {
     // Proof: really scroll, see if it moved, and put it back.
     const before = view.scrollX;
     view.scrollTo({ left: 100_000, top: view.scrollY, behavior: 'instant' });
-    const moved = view.scrollX;
+    // On a phone the page itself becomes wider than the screen, and only a finger can move it.
+    // A scroll bar also makes the window wider than the page, but not what is in it.
+    const moved = Math.max(view.scrollX, Math.min(view.innerWidth, root.scrollWidth) - root.clientWidth);
     view.scrollTo({ left: before, top: view.scrollY, behavior: 'instant' });
     if (moved < MIN_OVERFLOW) return [];
 
@@ -411,7 +413,22 @@ export function findLayoutProblems(view: Window, mayScroll: boolean): LayoutProb
 }
 
 /** What a visitor can use to move around the site from the top of the page. */
-export function readMenu(view: Window): MenuState {
+export function isSetUpForPhones(page: Document): boolean {
+  const viewport = page.querySelector('meta[name="viewport" i]')?.getAttribute('content') ?? '';
+  return /width\s*=/.test(viewport) || /initial-scale/.test(viewport);
+}
+
+/** Everything that is measured at one screen size. `mayScroll` is false for the visitor's own page. */
+export function lookAt(view: Window, mayScroll: boolean): ScreenLook {
+  const { links, canOpen, header } = readMenu(view);
+  return {
+    problems: findLayoutProblems(view, mayScroll),
+    menu: { links, canOpen, place: header ? placeOf(header) : null },
+    isSetUpForPhones: isSetUpForPhones(view.document),
+  };
+}
+
+function readMenu(view: Window): MenuState {
   const page = view.document;
   const isAtTop = (element: Element) =>
     isVisible(element) && element.getBoundingClientRect().top + view.scrollY < TOP_AREA &&
