@@ -9,6 +9,8 @@ export interface CompanyBug {
   severity: Severity;
   why: string;
   fix: string;
+  /** Missing in reports of older scans. */
+  developer?: string;
   pages: { name: string; url: string; count: number; places: Place[] }[];
   picture?: string;
 }
@@ -45,10 +47,10 @@ export function buildCompanyReport(report: Report, pictures: ReadonlyMap<string,
     madeAt: madeAt.toISOString(),
     pagesChecked: report.pagesChecked,
     screensChecked: report.categories.some(({ screens }) => screens?.some(({ problems }) => problems !== null)),
-    bugs: realBugs(report).map(({ id, title, severity, why, fix, pages }) => {
+    bugs: realBugs(report).map(({ id, title, severity, why, fix, developer, pages }) => {
       const picture = pictures.get(id);
       return {
-        id, title, severity, why, fix,
+        id, title, severity, why, fix, ...(developer ? { developer } : {}),
         pages: pages.map(({ url, count, places }) => ({ name: pageName(url), url, count, places })),
         ...(picture ? { picture } : {}),
       };

@@ -119,6 +119,19 @@ const CLEVER_LAYOUT = page(`main{padding:16px} .hero{position:relative;height:20
 <div class="more"><p>${'A long story about our lace. '.repeat(12)}</p><i></i></div>
 <div class="band"><p>Our numbers</p></div><div class="pulled">Forty years of lace</div><a class="icon" href="/site">Instagram</a><button class="chat">Chat with us</button></main>`);
 
+/** Code pasted next to the content, as on a real website, and server errors. The other lines only look a little like it. */
+const VISIBLE_CODE = `<!doctype html><html lang="en"><head><title>Courses</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:16px/1.5 Arial;margin:0;color:#111} main{padding:16px 16px 1500px} .area{width:300px;height:160px}
+.gone{background-image:url(/gone-background.png)} .fine{background-image:url(/wide.png)} .icon{width:20px;height:20px;background:url(/gone-icon.png)}</style></head>
+<body><main><h1>Courses</h1><p>We import tea from "Assam" and { love } it; price < 500 > 300.</p><p>Read the notice: closed in May.</p>
+<br><b>Warning</b>:  include(menu.php): failed in <b>/home/shop/index.php</b> on line <b>12</b><br>
+<div class="area gone"></div><div class="area fine"></div><div class="icon"></div></main>
+<footer>Courses Ltd</footer>import Script from 'next/script';</body></html>`;
+
+/** A pop-up lies over the whole page, with a missing picture behind it.. */
+const POPUP = page('main{padding:16px} .popup{position:fixed;inset:0;background:rgb(0 0 255);padding:200px} .popup p{background:rgb(0 0 255);visibility:visible}',
+  `<main><h1>Shop</h1><img src="/missing.png" alt="" width="300" height="200"></main><div class="popup" style="opacity: 0.9;"><p>Contact form</p></div>`);
+
 /** The broken picture is in a slider that shows it for a moment every few seconds. */
 const SLIDER = page(`main{padding:16px} .window{width:300px;height:120px;overflow:hidden} .track{display:flex;width:900px}
 .track>*{width:300px;height:120px;flex:none}`,
@@ -214,7 +227,15 @@ export async function openedTab(context: BrowserContext, address: RegExp, open: 
 }
 
 export const panel = (page: Page): Locator => page.locator('webaudit-panel');
+/** Score, note and small suggestions of one area. They are in a closed line at the bottom, so open it before pressing anything. */
 export const row = (page: Page, id: string): Locator => panel(page).locator(`[data-category="${id}"]`);
+/** Cards of the real problems found in one area. */
+export const problems = (page: Page, id: string): Locator => panel(page).locator(`.problem[data-area="${id}"]`);
+export async function openRow(page: Page, id: string): Promise<Locator> {
+  await panel(page).getByText('Scores and small suggestions').click();
+  await row(page, id).getByRole('button').first().click();
+  return row(page, id);
+}
 
 export const test = base.extend<{ site: Site; extension: Extension }, { browserWithExtension: Extension }>({
   site: async ({}, use) => {
@@ -253,6 +274,7 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
       if (path === '/layout/no-copy') return html(request.headers['sec-fetch-dest'] === 'iframe' ? '' : BROKEN_LAYOUT);
       if (path === '/use.js') return void response.writeHead(200, { 'content-type': 'text/javascript' }).end(USE_CODE);
       if (path === '/slider') return html(SLIDER);
+      if (path === '/popup') return html(POPUP);
       if (path === '/layout/broken') return html(BROKEN_LAYOUT);
       if (path === '/layout/covered') return html(COVERED_LAYOUT());
       if (path === '/layout/loading') return html(COVERED_LAYOUT('.loading{position:fixed;inset:0;background:#fff;z-index:9}',
@@ -264,6 +286,8 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
       if (path === '/layout/no-frames') return html(BROKEN_LAYOUT, 200, { 'x-frame-options': 'DENY' });
       if (path === '/wide.png') return void response.writeHead(200, { 'content-type': 'image/png' }).end(WIDE_PNG);
       if (path === '/leftovers') return html(LEFTOVERS);
+      if (path === '/visible-code') return html(VISIBLE_CODE);
+      if (path === '/gone-background.png') return void response.writeHead(422, { 'content-type': 'text/plain' }).end('Invalid source image');
       if (path === '/crash.js') return void response.writeHead(200, { 'content-type': 'text/javascript' }).end('\nshowPrices();');
       if (path === '/ok.png') return void response.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
       if (path === '/file.pdf') return void response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF-1.4');
@@ -293,6 +317,9 @@ export const test = base.extend<{ site: Site; extension: Extension }, { browserW
         '--host-resolver-rules=MAP lace.test 127.0.0.1'],
     });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    // Chrome can lose a click on the icon in the first moments after an extension is added, before its background part is active.
+    await expect.poll(() => worker.evaluate(() =>
+      (globalThis as unknown as { registration: ServiceWorkerRegistration }).registration.active?.state === 'activated' && chrome.action.onClicked.hasListeners())).toBe(true);
     await use({
       context, worker,
       clickRealIcon: async (page) => {

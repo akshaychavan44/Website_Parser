@@ -239,9 +239,10 @@ function useIssues(tried: Tried[], menu: MenuResult, missing: Place[]): Issue[] 
   if (crashed.length > 0) {
     issues.push(issue({
       id: 'press-crash', kind: 'bug', severity: 'high', penalty: repeatedPenalty(25, crashed.length, 50), count: crashed.length,
-      title: 'Pressing a button crashes the website code',
-      why: 'An error happens when it is pressed, so what the visitor wanted probably does not work.',
-      fix: 'Open the page, press F12 and choose Console, then press the button. The red error shows which line to correct.',
+      title: 'A button breaks when it is pressed',
+      why: 'They press it, but what they wanted probably does not happen.',
+      fix: 'Ask your developer to repair this button.',
+      developer: 'An error happens when it is pressed. Press F12 and choose Console, then press the button. The red error shows which line to correct.',
       places: crashed,
     }));
   }
@@ -249,8 +250,9 @@ function useIssues(tried: Tried[], menu: MenuResult, missing: Place[]): Issue[] 
     issues.push(issue({
       id: 'button-missing-page', kind: 'bug', severity: 'high', penalty: repeatedPenalty(20, missing.length, 45), count: missing.length,
       title: 'A button opens a page that does not exist',
-      why: 'Visitors who press it get an error page.',
-      fix: 'Correct the address the button opens, or put the missing page back.',
+      why: 'They press it and get a "page not found" message.',
+      fix: 'Ask your developer to correct where this button goes.',
+      developer: 'Correct the address the button opens, or put the missing page back.',
       places: missing,
     }));
   }
@@ -260,9 +262,10 @@ function useIssues(tried: Tried[], menu: MenuResult, missing: Place[]): Issue[] 
   if (buttons.length > 0) {
     issues.push(issue({
       id: 'dead-buttons', kind: 'bug', severity: 'medium', penalty: repeatedPenalty(15, buttons.length, 40), count: buttons.length,
-      title: 'Buttons that do nothing',
-      why: 'Pressing them changes nothing on the page, so visitors think the website is broken.',
-      fix: 'Connect the button to what it should do, or remove it.',
+      title: 'Some buttons do nothing',
+      why: 'They press the button and nothing happens.',
+      fix: 'Ask your developer to make these buttons work, or to remove them.',
+      developer: 'Connect the button to what it should do, or remove it.',
       places: buttons,
     }));
   }
@@ -270,9 +273,10 @@ function useIssues(tried: Tried[], menu: MenuResult, missing: Place[]): Issue[] 
   if (links.length > 0) {
     issues.push(issue({
       id: 'dead-menu-links', kind: 'bug', severity: 'high', penalty: repeatedPenalty(20, links.length, 45), count: links.length,
-      title: 'Menu links that do not open their page',
-      why: 'The link has an address, but pressing it does nothing.',
-      fix: "Check the code that runs when the link is pressed. It stops the link and then does not open the page.",
+      title: 'Some menu links do not work',
+      why: 'They press a link in the menu, but no page opens.',
+      fix: 'Ask your developer to repair these menu links.',
+      developer: 'The link has an address, but the code that runs when it is pressed stops it and then does not open the page.',
       places: links,
     }));
   }
@@ -281,8 +285,9 @@ function useIssues(tried: Tried[], menu: MenuResult, missing: Place[]): Issue[] 
     issues.push(issue({
       id: opens ? 'menu-stuck-open' : 'menu-stuck', kind: 'bug', severity: opens ? 'medium' : 'high', penalty: opens ? 18 : 30,
       title: opens ? 'The phone menu does not close' : 'The phone menu does not open',
-      why: opens ? 'Once open, it stays in the way of the page.' : 'Pressing the menu button does nothing, so phone visitors cannot reach the other pages.',
-      fix: opens ? 'Make the menu button, a close button or a tap outside close it.' : 'Check the code that opens the menu, and that its file loads on phones.',
+      why: opens ? 'The open menu stays in front of the page.' : 'They tap the menu button and nothing happens, so they cannot reach your other pages.',
+      fix: 'Ask your developer to repair the phone menu.',
+      developer: opens ? 'Make the menu button, a close button or a tap outside close it.' : 'Check the code that opens the menu, and that its file loads on phones.',
       places: [menu.place],
     }));
   }

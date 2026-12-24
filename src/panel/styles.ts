@@ -68,11 +68,38 @@ header { display: flex; align-items: center; gap: 12px; padding: 14px 12px 12px 
 .chevron { width: 14px; height: 14px; color: var(--muted); transition: transform .18s; }
 [aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
+/* One card for each problem. */
+.problem { margin-bottom: 14px; padding: 14px 16px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.problem h3 { margin-top: 2px; font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; text-wrap: balance; }
+.problem h4 { margin-top: 12px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.problem p { font-size: 15px; }
+.problem .facts { font-size: 12.5px; color: var(--muted); }
+.look { margin-top: 12px; }
+.shot, .drawing { display: block; width: 100%; border-radius: 10px; }
+.shot { max-height: 340px; object-fit: contain; border: 1px solid var(--line); background: #f1ede4; }
+.drawing { background: #f1ede4; }
+.problem .where { margin-top: 6px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.show { display: grid; place-items: center; width: 100%; min-height: 44px; margin-top: 14px; padding: 6px 14px; border: 1px solid #cfc9be; border-radius: 22px; font-size: 14px; font-weight: 600; text-align: center; text-decoration: none; color: var(--ink); }
+.show:hover { background: var(--line); }
+.show:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.problem .note { padding-top: 6px; font-size: 12.5px; }
+.problem .note:empty { display: none; }
+.developer { margin-top: 10px; }
+.developer > summary { font-size: 13px; }
+.problem .developer p { font-size: 13px; }
+.sizes { margin: 4px 0 14px; }
+.sizes h3 { font-size: 14px; font-weight: 600; }
+.unchecked { margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: #f1ede4; font-size: 13px; }
+.unchecked b { font-weight: 600; }
+.unchecked p + p { margin-top: 6px; }
+.more { margin: 0 0 14px; }
+.more > summary { padding: 8px 0; font-size: 13px; }
+.more > .note { padding: 0 0 10px; }
+
 .details { padding: 0 14px 12px; }
 .issue { padding: 10px 0; border-top: 1px solid var(--line); }
 .issue h3 { font-size: 14px; font-weight: 600; line-height: 1.35; }
 .meta { font-size: 12px; color: var(--muted); margin: 1px 0 5px; }
-.meta b { font-weight: 600; color: var(--text); }
 .issue p { font-size: 13px; }
 .fix { margin-top: 5px; }
 .fix b { font-weight: 600; }
@@ -90,7 +117,7 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 .what { color: var(--ink); font-weight: 600; }
 .on { color: var(--poor-text); }
 .finds { display: flex; flex-wrap: wrap; gap: 6px; }
-.find, .ai-button, .reopen { margin-top: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid #cfc9be; border-radius: 14px; color: var(--ink); font-weight: 600; }
+.find, .ai-button { margin-top: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid #cfc9be; border-radius: 14px; color: var(--ink); font-weight: 600; }
 .find:hover, .ai-button:hover { background: var(--line); }
 .ai ol { margin: 6px 0; padding-left: 20px; font-size: 13px; }
 .ai li { margin-top: 3px; }
@@ -100,7 +127,7 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
 .answer { margin-top: 6px; }
 .code { margin-top: 6px; font-size: 12px; }
 .ai pre { margin-top: 3px; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px; background: #f1ede4; color: var(--ink); font: 400 12px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.screens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px 0 0; }
 .screen { display: grid; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; text-align: left; font-size: 12px; }
 .screens button:hover { background: #f6f3ed; }
 .screens strong { font-weight: 600; }
@@ -123,9 +150,7 @@ a.path:hover, a.path:focus-visible { color: var(--ink); }
   box-shadow: 0 0 0 4px rgb(255 255 255 / .9), 0 0 0 100vmax rgb(28 25 23 / .38);
 }
 .bugs { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: #f8e4de; color: var(--poor-text); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.found { font-weight: 600; }
-.tips { margin-top: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
-.tips > summary { font-size: 13px; }
+.found { font-size: 17px; font-weight: 600; line-height: 1.3; }
 .clear { padding: 10px 0 2px; border-top: 1px solid var(--line); font-size: 13px; }
 .note { font-size: 12px; color: var(--muted); padding-top: 8px; }
 

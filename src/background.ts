@@ -6,10 +6,9 @@ import { keepReport } from './keep-report';
 import { listenForPhones } from './phone-tab';
 import { buildReport } from './report';
 import { isRiskyUrl } from './urls';
-import type { CompanyReport } from './company-report';
 import {
   ALLOW_COPY, CAPTURE, FIND_ERRORS, OPEN_DASHBOARD, OPEN_REPORT, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT, START_GUARD,
-  type AllowCopyRequest, type CaptureAnswer, type CaptureRequest, type ErrorsAnswer, type LinkStatuses, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type ScanOptions, type WorkerToPanel,
+  type AllowCopyRequest, type CaptureAnswer, type CaptureRequest, type ErrorsAnswer, type LinkStatuses, type OpenReportRequest, type PageReport, type PanelToWorker, type SaveAnswer, type SaveScanRequest, type ScanOptions, type WorkerToPanel,
 } from './types';
 
 const PAGE_LOAD_TIMEOUT_MS = 20_000;
@@ -89,19 +88,13 @@ async function capture({ format, area, viewWidth }: CaptureRequest, tabId: numbe
   return toAddress(await canvas.convertToBlob({ type: `image/${format}`, quality: 0.85 }));
 }
 
-interface OpenReportRequest {
-  type: typeof OPEN_REPORT;
-  report: CompanyReport;
-  /** The saved scan it was made from, which gets its pictures. */
-  scan: number | null;
-}
+/** The scan itself is saved or shown already, so a failure here only means fewer pictures in "My websites". */
+const keepPictures = (scan: number, pictures: SaveScanRequest['pictures']) =>
+  savePictures(scan, pictures).catch((error: unknown) => console.warn('WebAudit AI could not keep the pictures', error));
 
-async function openReport({ report, scan }: OpenReportRequest, tab: chrome.tabs.Tab): Promise<void> {
+async function openReport({ report, scan, pictures }: OpenReportRequest, tab: chrome.tabs.Tab): Promise<void> {
   await chrome.tabs.create({ url: await keepReport(report), windowId: tab.windowId, index: tab.index + 1 });
-  const pictures = report.bugs.flatMap(({ id, picture }) => (picture ? [[id, picture] as const] : []));
-  if (scan === null || pictures.length === 0) return;
-  // The report is already open, so a failure here only means fewer pictures in "My websites".
-  await savePictures(scan, Object.fromEntries(pictures)).catch((error: unknown) => console.warn('WebAudit AI could not keep the pictures', error));
+  if (scan !== null && pictures) await keepPictures(scan, pictures);
 }
 
 chrome.runtime.onMessage.addListener((message: CaptureRequest | OpenReportRequest, sender, respond) => {
@@ -122,14 +115,15 @@ chrome.runtime.onMessage.addListener((message: CaptureRequest | OpenReportReques
 
 // ---- My websites --------------------------------------------------------------
 
-chrome.runtime.onMessage.addListener((message: { type: typeof SAVE_SCAN; report: Report; replaces?: number | null } | { type: typeof OPEN_DASHBOARD }, sender, respond) => {
+chrome.runtime.onMessage.addListener((message: SaveScanRequest | { type: typeof OPEN_DASHBOARD }, sender, respond) => {
   const { tab } = sender;
   if (sender.id !== chrome.runtime.id || !tab) return false;
   if (message.type === SAVE_SCAN) {
     // A private window promises to leave nothing behind.
-    const { report, replaces } = message;
+    const { report, replaces, pictures } = message;
     const save = async () => {
       const id = await saveScan(report);
+      if (Object.keys(pictures ?? {}).length > 0) await keepPictures(id, pictures);
       if (typeof replaces === 'number') await deleteScans([replaces]);
       return id;
     };

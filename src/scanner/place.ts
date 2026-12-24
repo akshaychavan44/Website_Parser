@@ -51,8 +51,20 @@ function pictureName(element: Element): string | null {
   return picture ? `Icon ${kind}` : null;
 }
 
-/** Where a visitor would look for the element, in plain words. */
-function whereIs(element: Element): string {
+const isElement = (item: Element | Text): item is Element => item.nodeType === Node.ELEMENT_NODE;
+
+function middleOf(item: Element | Text): number {
+  const page = item.ownerDocument;
+  const range = page.createRange();
+  range.selectNodeContents(item);
+  const box = isElement(item) ? item.getBoundingClientRect() : range.getBoundingClientRect();
+  return box.top + (page.defaultView?.scrollY ?? 0);
+}
+
+/** Where a visitor would look for the item, in plain words. */
+function whereIs(item: Element | Text): string {
+  const element = isElement(item) ? item : item.parentElement;
+  if (!element) return '';
   if (element.closest('dialog, [role="dialog"]')) return 'In a pop-up window';
   if (element.closest('footer, [role="contentinfo"]')) return 'In the footer, at the bottom of the page';
   const top = element.closest('header, nav, [role="banner"], [role="navigation"]');
@@ -60,15 +72,15 @@ function whereIs(element: Element): string {
 
   let nearest = '';
   const page = element.ownerDocument;
+  const share = middleOf(item) / Math.max(1, page.documentElement.scrollHeight);
+  if (!isElement(item) && share > 0.95) return 'At the very bottom of the page';
   for (const heading of page.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
-    if (heading === element || heading.contains(element)) break;
-    if (!(heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+    if (heading === item || heading.contains(item)) break;
+    if (!(heading.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
     nearest = heading.textContent?.trim() || nearest;
   }
   if (nearest) return `Below the heading "${shorten(nearest, 60)}"`;
 
-  const middle = element.getBoundingClientRect().top + (page.defaultView?.scrollY ?? 0);
-  const share = middle / Math.max(1, page.documentElement.scrollHeight);
   if (share < 0.33) return 'Near the top of the page';
   return share < 0.66 ? 'Around the middle of the page' : 'Near the bottom of the page';
 }
@@ -98,6 +110,18 @@ export function placeOf(element: Element, detail?: string): Place {
     where: whereIs(element),
     selector: selectorFor(element),
     ...(detail ? { detail } : {}),
+  };
+}
+
+const TEXT_LENGTH = 40;
+
+/** For one line of text, which may lie directly inside the whole page. */
+export function placeOfText(node: Text): Place {
+  const parent = node.parentElement;
+  return {
+    what: `Text "${shorten(node.data, 50)}"`,
+    where: whereIs(node),
+    ...(parent ? { selector: selectorFor(parent), text: node.data.trim().slice(0, TEXT_LENGTH) } : {}),
   };
 }
 

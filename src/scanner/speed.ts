@@ -1,7 +1,7 @@
 import { issue, repeatedPenalty, scoreFromIssues } from '../score';
 import type { CategoryResult, Issue } from '../types';
 import { shortUrl } from './dom';
-import { pageFiles } from './files';
+import { isFromPage, pageFiles } from './files';
 import { placeOf, placesOf } from './place';
 
 const KB = 1024;
@@ -15,7 +15,7 @@ interface LayoutShift extends PerformanceEntry {
   hadRecentInput: boolean;
 }
 
-/** Entries recorded before the scan started. */
+/** What Chrome noted before our first scan of this page started. */
 function recorded(type: string): Promise<PerformanceEntry[]> {
   return new Promise((resolve) => {
     const entries: PerformanceEntry[] = [];
@@ -24,7 +24,7 @@ function recorded(type: string): Promise<PerformanceEntry[]> {
     setTimeout(() => {
       entries.push(...observer.takeRecords());
       observer.disconnect();
-      resolve(entries);
+      resolve(entries.filter(isFromPage));
     }, 150);
   });
 }
@@ -60,18 +60,20 @@ export async function scanSpeed(): Promise<CategoryResult> {
       const slow = shownAfter > 4000;
       issues.push(issue({
         id: 'slow-main-content', kind: slow && fairTest ? 'bug' : 'tip', severity: slow ? 'high' : 'medium', penalty: slow ? 30 : 15,
-        title: 'Main content appears slowly',
-        why: `The biggest item on screen took ${seconds(shownAfter)} to appear. Under 2.5 seconds is good.`,
-        fix: 'Make the top image smaller, load it first, and delay code that is not needed right away.',
+        title: 'The page appears slowly',
+        why: `They wait ${seconds(shownAfter)} before the main part of the page appears. Under 2.5 seconds is good.`,
+        fix: 'Ask your developer to make the top of the page load faster.',
+        developer: 'Make the top image smaller, load it first, and delay code that is not needed right away.',
       }));
     }
   } else if (loadTime !== undefined && loadTime > 4000) {
     const slow = loadTime > 8000;
     issues.push(issue({
       id: 'slow-load', kind: slow && fairTest ? 'bug' : 'tip', severity: slow ? 'high' : 'medium', penalty: slow ? 25 : 12,
-      title: 'Page loads slowly',
-      why: `The page took ${seconds(loadTime)} to finish loading.`,
-      fix: 'Shrink images, remove unused code and load less at the start.',
+      title: 'The page loads slowly',
+      why: `They wait ${seconds(loadTime)} until the page is complete.`,
+      fix: 'Ask your developer to make the page lighter.',
+      developer: 'Shrink images, remove unused code and load less at the start.',
     }));
   }
 
@@ -80,9 +82,10 @@ export async function scanSpeed(): Promise<CategoryResult> {
     const slow = serverWait > 1800;
     issues.push(issue({
       id: 'slow-server', kind: slow && fairTest ? 'bug' : 'tip', severity: slow ? 'high' : 'medium', penalty: slow ? 15 : 8,
-      title: 'Server is slow to answer',
-      why: `The first reply took ${seconds(serverWait)}. Nothing can be shown before that.`,
-      fix: 'Use caching or a CDN, and check for slow database work on this page.',
+      title: 'The website is slow to answer',
+      why: `An empty screen for ${seconds(serverWait)} before anything can appear.`,
+      fix: 'Ask your hosting company why the website answers slowly.',
+      developer: 'The server is slow to send its first reply. Use caching or a CDN, and check for slow database work on this page.',
     }));
   }
 
@@ -93,9 +96,10 @@ export async function scanSpeed(): Promise<CategoryResult> {
     const bad = moved > 0.25;
     issues.push(issue({
       id: 'layout-shift', kind: bad ? 'bug' : 'tip', severity: bad ? 'high' : 'medium', penalty: bad ? 15 : 8,
-      title: 'Content jumps while loading',
-      why: 'Things move after they appear, so visitors can lose their place or tap the wrong thing.',
-      fix: 'Set a width and height on images, ads and embeds so their space is kept.',
+      title: 'The page jumps while it opens',
+      why: 'Things move just when they want to tap, so they tap the wrong thing.',
+      fix: 'Ask your developer to keep space free for pictures and adverts.',
+      developer: 'Set a width and height on images, ads and embeds so their space is kept.',
     }));
   }
 
@@ -106,9 +110,10 @@ export async function scanSpeed(): Promise<CategoryResult> {
   if (heavy.length > 0) {
     issues.push(issue({
       id: 'heavy-images', kind: 'bug', severity: 'medium', penalty: repeatedPenalty(10, heavy.length, 25), count: heavy.length,
-      title: 'Images are too heavy',
-      why: 'Large image files are often the main reason a page feels slow, mostly on phones.',
-      fix: 'Compress them and save as WebP or AVIF. Aim for under 200 KB each.',
+      title: 'Picture files are too big',
+      why: 'The pictures appear slowly, mostly on phones.',
+      fix: 'Save these pictures as smaller files and upload them again.',
+      developer: 'Compress them and save as WebP or AVIF. Aim for under 200 KB each.',
       places: heavy.map((address) => {
         const detail = `File size is ${size(sizes.get(address) ?? 0)}`;
         const image = [...document.images].find((candidate) => candidate.currentSrc === address);

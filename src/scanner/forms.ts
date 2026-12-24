@@ -65,8 +65,9 @@ export function checkForms(): { forms: number; issues: Issue[] } {
     issues.push(issue({
       id: 'form-stuck', kind: 'bug', severity: 'high', penalty: repeatedPenalty(30, stuck.length, 50), count: stuck.length,
       title: 'A form cannot be sent',
-      why: 'It needs an answer in a box that visitors cannot see. Pressing the send button does nothing, and no message says why.',
-      fix: 'Remove "required" from the hidden box, or show the box.',
+      why: 'They press send and nothing happens. No message says why.',
+      fix: 'Ask your developer to repair this form.',
+      developer: 'It needs an answer in a box that visitors cannot see. Remove "required" from the hidden box, or show the box.',
       // Hidden, so there is nothing to point at.
       places: placesOf(stuck, () => 'This box is hidden, but must be filled in').map(({ selector: _hidden, ...place }) => place),
     }));
@@ -75,8 +76,9 @@ export function checkForms(): { forms: number; issues: Issue[] } {
     issues.push(issue({
       id: 'email-refused', kind: 'bug', severity: 'medium', penalty: repeatedPenalty(15, picky.length, 30), count: picky.length,
       title: 'A form refuses some correct email addresses',
-      why: 'Addresses with a longer ending, such as .photography, are real, but the form says they are wrong. Those people cannot contact you.',
-      fix: 'Remove the pattern from the box. type="email" already checks addresses correctly.',
+      why: 'Some people are told that their real email address is wrong, so they cannot contact you.',
+      fix: 'Ask your developer to let the form accept every correct email address.',
+      developer: 'Addresses with a longer ending, such as .photography, are refused. Remove the pattern from the box. type="email" already checks addresses correctly.',
       places: placesOf(picky, () => `Refuses ${NEWER_EMAIL}`),
     }));
   }

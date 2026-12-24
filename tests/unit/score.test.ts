@@ -8,10 +8,10 @@ describe('scores', () => {
     expect(scoreFromIssues([{ kind: 'bug', penalty: 80 }, { kind: 'bug', penalty: 80 }])).toBe(0);
   });
 
-  it('stays good however many suggestions there are, unless there is a real bug', () => {
+  it('takes points off for real problems only, never for small suggestions', () => {
     const tips = Array.from({ length: 30 }, () => ({ kind: 'tip' as const, penalty: 10 }));
-    expect(rate(scoreFromIssues(tips))).toBe('good');
-    expect(scoreFromIssues([...tips, { kind: 'bug', penalty: 10 }])).toBe(70);
+    expect(scoreFromIssues(tips)).toBe(100);
+    expect(scoreFromIssues([...tips, { kind: 'bug', penalty: 10 }])).toBe(90);
   });
 
   it('charges a little more for repeats, up to a limit', () => {

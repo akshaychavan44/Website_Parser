@@ -1,3 +1,4 @@
+import type { Picture } from '../picture';
 import type { Report } from '../types';
 import { summarize, type SavedScan, type ScanSummary } from './scans';
 
@@ -11,7 +12,7 @@ const ALL = [SUMMARIES, REPORTS, PICTURES];
 /** The oldest scans of a website make room for new ones. */
 export const SCANS_KEPT = 50;
 
-export type Pictures = Record<string, string>;
+export type Pictures = Record<string, Picture>;
 
 const answer = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -69,8 +70,12 @@ export const listScans = (): Promise<ScanSummary[]> => use([SUMMARIES], 'readonl
 
 export const readReport = (id: number): Promise<Report | undefined> => use([REPORTS], 'readonly', (open) => answer(open(REPORTS).get(id)));
 
-export const readPictures = async (id: number): Promise<Pictures> =>
-  (await use([PICTURES], 'readonly', (open) => answer<Pictures | undefined>(open(PICTURES).get(id)))) ?? {};
+/** Older scans saved only the address of each picture. */
+export const readPictures = async (id: number): Promise<Pictures> => {
+  const saved = await use([PICTURES], 'readonly', (open) => answer<Record<string, Picture | string> | undefined>(open(PICTURES).get(id)));
+  return Object.fromEntries(Object.entries(saved ?? {}).map(([problem, picture]) =>
+    [problem, typeof picture === 'string' ? { image: picture } : picture]));
+};
 
 export const deleteScans = (ids: number[]): Promise<void> => use(ALL, 'readwrite', (open) => removeIds(open, ids));
 

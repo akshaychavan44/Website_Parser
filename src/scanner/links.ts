@@ -1,6 +1,7 @@
 import { issue, repeatedPenalty, scoreFromIssues } from '../score';
 import type { CategoryResult, Issue, LinkStatuses } from '../types';
 import { toSafeSameSiteUrl } from '../urls';
+import { findMissingBackgrounds } from './backgrounds';
 import { shortUrl, withTimeout } from './dom';
 import { findLinkLeftovers } from './leftovers';
 import { placeOf, placesOf } from './place';
@@ -68,7 +69,8 @@ export async function scanLinks(
   }
   const links = [...byAddress.keys()];
   const unchecked = links.filter((url) => !(url in known));
-  const [fresh, images] = await Promise.all([checkLinks(unchecked.slice(0, MAX_LINKS_CHECKED)), brokenImages()]);
+  const [fresh, images, backgrounds] = await Promise.all([
+    checkLinks(unchecked.slice(0, MAX_LINKS_CHECKED)), brokenImages(), findMissingBackgrounds()]);
   const statuses = { ...known, ...fresh };
 
   const issues: Issue[] = [];
@@ -76,9 +78,10 @@ export async function scanLinks(
   if (broken.length > 0) {
     issues.push(issue({
       id: 'broken-links', kind: 'bug', severity: 'high', penalty: repeatedPenalty(18, broken.length, 50), count: broken.length,
-      title: 'Broken links',
-      why: 'Visitors who click these get an error page.',
-      fix: 'Correct the address, remove the link, or redirect the old address to a page that works.',
+      title: 'Some links open an error page',
+      why: 'They click the link and get a "page not found" message.',
+      fix: 'Ask your developer to correct these links or remove them.',
+      developer: 'Correct the address, remove the link, or redirect the old address to a page that works.',
       places: broken.map((url) => {
         const detail = `Goes to ${shortUrl(url)} (error ${statuses[url]})`;
         const anchor = byAddress.get(url);
@@ -89,15 +92,15 @@ export async function scanLinks(
   if (images.length > 0) {
     issues.push(issue({
       id: 'broken-images', kind: 'bug', severity: 'high', penalty: repeatedPenalty(15, images.length, 45), count: images.length,
-      title: 'Broken images',
-      why: 'Visitors see an empty space or a broken picture icon.',
-      fix: 'Check that each file exists and its address is spelled correctly.',
+      title: 'Some pictures are missing',
+      why: 'An empty space or a broken picture icon.',
+      fix: 'Upload these pictures again.',
+      developer: 'Check that each file exists and its address is spelled correctly.',
       places: placesOf(images),
     }));
   }
 
-  const leftovers = findLinkLeftovers(anchors);
-  issues.push(...leftovers);
+  issues.push(...backgrounds, ...findLinkLeftovers(anchors));
 
   const missingSections = anchors.filter((anchor) => {
     const target = /^#([\w-]+)$/.exec(anchor.getAttribute('href') ?? '')?.[1];

@@ -1,4 +1,5 @@
 import { buildMessage, type CompanyBug, type CompanyReport, type Contact } from '../company-report';
+import { drawingFor } from '../panel/drawings';
 import { h } from '../panel/view';
 import { screenNames } from '../screens';
 import { REPORT_KEY } from '../types';
@@ -20,8 +21,11 @@ function bugView(bug: CompanyBug, index: number, onRemove: () => void): HTMLElem
       h('span', { class: 'number' }, String(index + 1)),
       h('h2', {}, bug.title),
       h('span', { class: `level ${bug.severity}` }, LEVELS[bug.severity])),
+    bug.picture ? h('img', { src: bug.picture, alt: `Picture of the problem: ${bug.title}` }) : drawingFor(bug.id),
+    h('h3', {}, 'What visitors see'),
     h('p', {}, bug.why),
-    bug.picture && h('img', { src: bug.picture, alt: `Picture of the problem: ${bug.title}` }),
+    h('h3', {}, 'What to do'),
+    h('p', {}, bug.fix),
     h('h3', {}, 'Where'),
     ...bug.pages.slice(0, PAGES_LISTED).flatMap((page) => {
       const extra = page.count - Math.min(page.places.length, PLACES_LISTED);
@@ -36,8 +40,8 @@ function bugView(bug: CompanyBug, index: number, onRemove: () => void): HTMLElem
       ];
     }),
     extraPages > 0 && h('p', {}, `and on ${extraPages} more pages`),
-    h('h3', {}, 'How to fix it'),
-    h('p', {}, bug.fix),
+    bug.developer && h('h3', {}, 'For the developer'),
+    bug.developer && h('p', {}, bug.developer),
     remove);
 }
 
@@ -88,7 +92,7 @@ async function start(): Promise<void> {
     copy.disabled = report.bugs.length === 0;
     const without = report.bugs.filter(({ picture }) => !picture).length;
     missing.hidden = without === 0;
-    missing.textContent = `${without} ${without === 1 ? 'problem has' : 'problems have'} no picture. Either there is nothing to photograph (like a missing file), the item was hidden in a menu or slider, or it is on another page.`;
+    missing.textContent = `${without} ${without === 1 ? 'problem has' : 'problems have'} no picture, only a simple drawing. Either there is nothing to photograph (like a missing file), the item was hidden in a menu or slider, or it is on another page.`;
   };
   for (const [field, input] of [['name', name], ['details', details]] as const) {
     input.addEventListener('input', () => {

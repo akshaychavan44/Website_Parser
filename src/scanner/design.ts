@@ -3,6 +3,7 @@ import type { CategoryResult, Issue } from '../types';
 import { isVisible, textBlocks, type TextBlock } from './dom';
 import { findTextLeftovers } from './leftovers';
 import { placesOf } from './place';
+import { findVisibleCode } from './visible-code';
 
 const MAX_FONTS = 3;
 const MAX_TEXT_SIZES = 10;
@@ -107,7 +108,7 @@ export function scanDesign(): CategoryResult {
   if (blocks.length === 0) {
     return { id: 'design', score: null, issues: [], note: 'No visible text was found on this page.' };
   }
-  const issues = [...findTextLeftovers(blocks), ...checkHeadings()];
+  const issues = [...findTextLeftovers(blocks), ...findVisibleCode(), ...checkHeadings()];
 
   const prose = blocks.filter(({ element }) => !element.closest('code, pre, kbd, samp'));
   const fonts = shares(prose, ({ style }) => firstFont(style));
@@ -150,9 +151,10 @@ export function scanDesign(): CategoryResult {
   if (cutOff.length > 0) {
     issues.push(issue({
       id: 'cut-off-text', kind: 'bug', severity: 'medium', penalty: repeatedPenalty(8, cutOff.length, 24), count: cutOff.length,
-      title: 'Text is cut off',
-      why: 'The text is bigger than its box, so visitors cannot read all of it.',
-      fix: 'Let the box grow with its text, or remove the fixed height or width.',
+      title: 'Some text is cut off',
+      why: 'Part of the text is missing, so they cannot read all of it.',
+      fix: 'Ask your developer to make this box bigger.',
+      developer: 'The text is bigger than its box. Let the box grow with its text, or remove the fixed height or width.',
       places: placesOf(cutOff.map(({ element }) => element)),
     }));
   }

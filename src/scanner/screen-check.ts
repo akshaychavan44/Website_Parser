@@ -41,7 +41,7 @@ interface Looks {
 function missingMenu(phone: ScreenLook['menu'], laptop: ScreenLook['menu'] | undefined): LayoutProblem[] {
   if (!laptop || laptop.links < REAL_MENU || phone.links > 1 || phone.canOpen) return [];
   const detail = `A laptop shows ${laptop.links} menu links, but here there is no way to open them`;
-  return [{ type: 'no-menu', place: phone.place ? { ...phone.place, what: 'Top menu', detail } : { what: 'Top menu', detail } }];
+  return [{ type: 'no-menu', place: { ...phone.place, what: 'Menu', where: 'At the top of the page', detail } }];
 }
 
 async function lookAtPhones(): Promise<Looks[] | null> {

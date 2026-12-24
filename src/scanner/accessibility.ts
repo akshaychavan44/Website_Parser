@@ -60,9 +60,10 @@ export async function scanAccessibility(): Promise<CategoryResult> {
   if (pale.length > 0) {
     issues.push(issue({
       id: 'unreadable-text', kind: 'bug', severity: 'medium', penalty: repeatedPenalty(14, pale.length, 30), count: pale.length,
-      title: 'Text is too pale to read easily',
-      why: 'Its colour is almost the same as the background, so everyone struggles to read it, mostly on a phone outdoors.',
-      fix: 'Make the text darker or the background lighter.',
+      title: 'Some text is too pale to read',
+      why: 'The text has almost the same colour as its background.',
+      fix: 'Choose a darker text colour or a lighter background.',
+      developer: 'Normal text needs a contrast of at least 4.5 to 1 with its background.',
       places: pale.slice(0, 8).map((node) =>
         node.element instanceof Element ? placeOf(node.element, detailFor('color-contrast', node)) : node.target.join(' ')),
     }));

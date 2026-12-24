@@ -1,5 +1,6 @@
 // Runs inside the tab that Chrome shows as a phone, apart from the website's own code. See `phone-tab.ts`.
 import { waitUntilDrawn } from './frame';
+import type { Box } from './picture';
 import { startPointing, type Pointing } from './pointing';
 import { lookAt } from './scanner/layout';
 import type { ScreenLook } from './types';
@@ -38,7 +39,11 @@ const phone = {
     return false;
   },
 
-  isShown: (): boolean => pointing?.isShown() ?? false,
+  where(): Box | null {
+    if (!pointing?.isShown()) return null;
+    const { x, y, width, height } = pointing.spot();
+    return { x, y, width, height };
+  },
 
   stop(): void {
     pointing?.stop();

@@ -51,7 +51,7 @@ export function buildQuestion(found: ReportIssue, find: (place: Place, url: stri
   return {
     problem: found.title,
     why: found.why,
-    usualFix: found.fix,
+    usualFix: found.developer ?? found.fix,
     places: places.slice(0, MAX_PLACES).map(({ place }) => inWords(place)),
     code: places.flatMap(({ place, url }) => find(place, url) ?? []).slice(0, MAX_CODE_PLACES).map(cleanCode),
   };
@@ -68,7 +68,7 @@ ${questionText(question)}`;
 
 export function questionText(question: AiQuestion): string {
   return [
-    `Problem: ${question.problem}`, `Why it matters: ${question.why}`, `Usual fix: ${question.usualFix}`,
+    `Problem: ${question.problem}`, `What visitors see: ${question.why}`, `Usual fix: ${question.usualFix}`,
     question.places.length > 0 && `Found at:\n${question.places.map((place) => `- ${place}`).join('\n')}`,
     question.code.length > 0 && `Code from the page:\n${question.code.join('\n')}`,
   ].filter(Boolean).join('\n');

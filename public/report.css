@@ -38,6 +38,7 @@ h1 { font-size: clamp(30px, 4vw, 44px); font-weight: 400; line-height: 1.12; let
 .high { color: var(--high); } .medium { color: var(--medium); } .low { color: var(--low); }
 .bug p { margin-top: 10px; max-width: 68ch; }
 .bug img { display: block; max-width: 100%; max-height: 620px; margin-top: 18px; border: 1px solid var(--line); border-radius: 8px; }
+.bug .drawing { display: block; width: min(100%, 420px); margin-top: 18px; border-radius: 8px; background: var(--desk); }
 .bug h3 { margin-top: 18px; font-size: 15px; font-weight: 600; }
 .page-name { margin-top: 8px; font-size: 15px; overflow-wrap: anywhere; }
 .page-name a { color: var(--muted); }
@@ -58,6 +59,6 @@ h1 { font-size: clamp(30px, 4vw, 44px); font-weight: 400; line-height: 1.12; let
   #tools, .remove { display: none; }
   #sheet { padding: 0; box-shadow: none; }
   /* Keeps a title together with its picture, and a heading with its text. */
-  .bug header, .bug header + p, .bug img, .bug h3, .page-name { break-inside: avoid; break-after: avoid; }
+  .bug header, .bug img, .bug .drawing, .bug h3, .page-name { break-inside: avoid; break-after: avoid; }
   .bug img { max-height: 105mm; }
 }

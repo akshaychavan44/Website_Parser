@@ -1,8 +1,10 @@
 import { buildCompanyReport, realBugs } from '../company-report';
+import type { Picture } from '../picture';
 import { buildReport } from '../report';
+import { SCREENS } from '../screens';
 import {
   FIND_ERRORS, OPEN_DASHBOARD, OPEN_REPORT, PANEL_TAG, REQUEST_ACCESS, SAVE_SCAN, SITE_SCAN_PORT,
-  type ErrorsAnswer, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type WorkerToPanel,
+  type ErrorsAnswer, type OpenReportRequest, type PageReport, type PanelToWorker, type Report, type SaveAnswer, type SaveScanRequest, type WorkerToPanel,
 } from '../types';
 import { aiActions } from './ai-actions';
 import { FADE_IN_MS, SLIDER_WAIT_MS, Spotlight } from './spotlight';
@@ -21,8 +23,8 @@ const KEEP_AWAKE_MS = 20_000;
 const MAX_PICTURES = 12;
 /** Places tried per bug, as the first one may be in a closed menu or slider. */
 const PLACES_TRIED = 3;
-/** After this the report is made with the pictures taken so far. */
-const PICTURES_TIME_MS = 60_000;
+/** After this the results are shown with the pictures taken so far. */
+const PICTURES_TIME_MS = 40_000;
 /** The box is always the newest one, but Chrome keeps the old background part until the extension is reloaded. */
 const OUT_OF_DATE = 'WebAudit AI was updated. Open chrome://extensions, press the reload arrow on WebAudit AI, then reload this page.';
 
@@ -69,7 +71,7 @@ function openPanel(): void {
     openScreen: (screen) => spotlight.openScreen(screen),
     async savePicture(place, title) {
       const picture = await spotlight.picture(place, 'png', SLIDER_WAIT_MS);
-      if (picture) download(picture, title);
+      if (picture) download(picture.image, title);
       return picture !== null;
     },
   };
@@ -99,12 +101,14 @@ function openPanel(): void {
   let current: Report | undefined;
   let shownPage: PageReport | undefined;
   const saved = new WeakMap<Report, Promise<number | null>>();
+  /** By problem. */
+  const pictures = new WeakMap<Report, Map<string, Picture>>();
 
   /** `replaces` is the same scan before something was added to it. */
   function keep(report: Report, replaces?: Report): void {
     const send = async () => {
       const old = replaces ? (await saved.get(replaces)) ?? null : null;
-      const message = { type: SAVE_SCAN, report, replaces: old };
+      const message: SaveScanRequest = { type: SAVE_SCAN, report, replaces: old, pictures: Object.fromEntries(pictures.get(report) ?? []) };
       return chrome.runtime.sendMessage<typeof message, SaveAnswer | undefined>(message);
     };
     const saving = send().then((answer) => {
@@ -119,31 +123,60 @@ function openPanel(): void {
     }));
   }
 
-  async function makeReport(report: Report, firstPage: PageReport): Promise<void> {
-    const bugs = realBugs(report);
-    const pictures = new Map<string, string>();
+  /** Photographs every problem that has none yet. Each picture is optional: without one the card shows a drawing. */
+  async function takePictures(report: Report): Promise<void> {
+    const taken = new Map(pictures.get(report));
+    pictures.set(report, taken);
+    // Only the open page can be photographed, and only while it is in front.
+    if (document.hidden) return;
+    const wanted = realBugs(report).slice(0, MAX_PICTURES).flatMap(({ id, pages }) => {
+      const page = pages.find(({ url }) => url.split('#')[0] === location.href.split('#')[0]);
+      const places = page?.places.filter(({ selector, screens }) => selector || screens).slice(0, PLACES_TRIED) ?? [];
+      const screen = SCREENS.findIndex((candidate) => candidate.id === places[0]?.screens?.[0]);
+      return places.length > 0 && !taken.has(id) ? [{ id, places, screen }] : [];
+    });
+    if (wanted.length === 0) return;
+    // Opening another screen size takes long, so everything on the same one is photographed together.
+    wanted.sort((a, b) => a.screen - b.screen);
     const before = scrollY;
     const deadline = Date.now() + PICTURES_TIME_MS;
-    for (const [index, bug] of bugs.slice(0, MAX_PICTURES).entries()) {
-      // Only the open page can be photographed.
-      const page = bug.pages.find(({ url }) => url.split('#')[0] === location.href.split('#')[0]);
-      const places = page?.places.filter(({ selector, screens }) => selector || screens).slice(0, PLACES_TRIED) ?? [];
-      if (places.length === 0) continue;
-      show([busyView(`Taking picture ${index + 1} of ${bugs.length}`, 'Keep this tab in front.', (index / bugs.length) * 100)], []);
+    spotlight.canTakePictures = true;
+    for (const [index, { id, places }] of wanted.entries()) {
+      show([busyView(`Taking picture ${index + 1} of ${wanted.length}`, 'Keep this tab in front.', (index / wanted.length) * 100)], []);
       for (const place of places) {
-        if (Date.now() > deadline) break;
+        if (Date.now() > deadline || !spotlight.canTakePictures) break;
         const picture = await spotlight.picture(place, 'jpeg', FADE_IN_MS).catch(() => null);
         if (!open) return;
         if (!picture) continue;
-        pictures.set(bug.id, picture);
+        taken.set(id, picture);
         break;
       }
     }
     spotlight.clear();
     scrollTo({ top: before, behavior: 'instant' });
+  }
+
+  /** Shows new results with their pictures, and saves them. */
+  async function finish(report: Report, firstPage: PageReport): Promise<void> {
+    await takePictures(report);
+    if (!open) return;
+    showReport(report, firstPage);
+    keep(report);
+  }
+
+  async function makeReport(report: Report, firstPage: PageReport): Promise<void> {
+    const had = pictures.get(report)?.size ?? 0;
+    // Something that was hidden after the scan may be visible now.
+    await takePictures(report);
+    if (!open) return;
+    const taken = pictures.get(report) ?? new Map<string, Picture>();
     let problem: string | undefined;
     try {
-      const message = { type: OPEN_REPORT, report: buildCompanyReport(report, pictures, new Date()), scan: (await saved.get(report)) ?? null };
+      const images = new Map([...taken].map(([id, { image }]) => [id, image]));
+      const message: OpenReportRequest = {
+        type: OPEN_REPORT, report: buildCompanyReport(report, images, new Date()), scan: (await saved.get(report)) ?? null,
+        pictures: taken.size > had ? Object.fromEntries(taken) : null,
+      };
       problem = (await chrome.runtime.sendMessage<typeof message, { error?: string }>(message)).error;
     } catch (error) {
       problem = String(error);
@@ -190,7 +223,7 @@ function openPanel(): void {
       () => void scanSite(report, firstPage),
     );
     show(
-      [...(message ? [messageView(message)] : []), ...reportView(report, actions)],
+      [...(message ? [messageView(message)] : []), ...reportView(report, actions, pictures.get(report) ?? new Map())],
       [
         siteButton, button(report.scope === 'site' ? 'This page' : 'Scan again', 'side', () => void scanPage()),
         ...(realBugs(report).length > 0
@@ -213,8 +246,7 @@ function openPanel(): void {
       if (!open) return;
       const report = buildReport('page', [page]);
       if (page.status < 400) {
-        showReport(report, page);
-        keep(report);
+        await finish(report, page);
         return;
       }
       const reason = page.status === 401 || page.status === 403
@@ -254,6 +286,7 @@ function openPanel(): void {
     }
     const checked = withErrors(page, errors);
     const complete = buildReport('page', [checked]);
+    pictures.set(complete, new Map(pictures.get(report)));
     showReport(complete, checked);
     keep(complete, report);
   }
@@ -303,10 +336,8 @@ function openPanel(): void {
         return;
       }
       disconnect();
-      if (message.type === 'done') {
-        showReport(message.report, firstPage);
-        keep(message.report);
-      } else showReport(previous, firstPage, message.message);
+      if (message.type === 'done') void finish(message.report, firstPage);
+      else showReport(previous, firstPage, message.message);
     });
     connection.onDisconnect.addListener(() => {
       if (port !== connection) return; // We ended it ourselves.

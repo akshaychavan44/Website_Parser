@@ -1,13 +1,16 @@
+import type { Box } from '../picture';
 import type { Screen } from '../screens';
 import { PHONE_PORT, type PanelToPhone, type PhoneToPanel } from '../types';
 import { h } from './view';
+
+type Answer = Extract<PhoneToPanel, { type: 'answer' }>['value'];
 
 const FIRST_PICTURE_MS = 4_000;
 const MOVE_GAP_MS = 30;
 
 /** Shows the phone tab of `phone-tab.ts` live, and passes on scrolling and taps. */
 export class PhoneLive {
-  private readonly answers = new Map<number, (value: boolean) => void>();
+  private readonly answers = new Map<number, (value: Answer) => void>();
   private lastId = 0;
   private latest: Extract<PhoneToPanel, { type: 'frame' }> | undefined;
   private isDrawing = false;
@@ -123,7 +126,7 @@ export class PhoneLive {
     }, { passive: false });
   }
 
-  private ask(message: { type: 'point'; selector: string; appearMs: number; isCalm: boolean } | { type: 'is-shown' }): Promise<boolean> {
+  private ask(message: { type: 'point'; selector: string; appearMs: number; isCalm: boolean } | { type: 'where' }): Promise<Answer> {
     const id = (this.lastId += 1);
     return new Promise((resolve) => {
       this.answers.set(id, resolve);
@@ -132,12 +135,17 @@ export class PhoneLive {
   }
 
   /** Scrolls to the item and draws a red box around it; false when it cannot be seen. */
-  point(selector: string, appearMs: number, isCalm: boolean): Promise<boolean> {
-    return this.ask({ type: 'point', selector, appearMs, isCalm });
+  async point(selector: string, appearMs: number, isCalm: boolean): Promise<boolean> {
+    return (await this.ask({ type: 'point', selector, appearMs, isCalm })) === true;
   }
 
-  isShown(): Promise<boolean> {
-    return this.ask({ type: 'is-shown' });
+  /** Where the item is in this window; null while it cannot be seen. */
+  async where(): Promise<Box | null> {
+    const spot = await this.ask({ type: 'where' });
+    if (!spot || typeof spot !== 'object') return null;
+    const box = this.canvas.getBoundingClientRect();
+    const scale = box.width / this.screen.width;
+    return { x: box.x + spot.x * scale, y: box.y + spot.y * scale, width: spot.width * scale, height: spot.height * scale };
   }
 
   stopPointing(): void {

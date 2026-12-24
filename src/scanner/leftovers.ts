@@ -53,9 +53,10 @@ export function findTextLeftovers(blocks: TextBlock[]): Issue[] {
   if (!title || isDefaultTitle(title)) {
     issues.push(issue({
       id: 'default-title', kind: 'bug', severity: 'medium', penalty: 14,
-      title: title ? 'Page still has a sample title' : 'Page has no title',
-      why: 'This name shows in the browser tab and in Google results.',
-      fix: 'Write a real title, for example "Company name | What you do".',
+      title: title ? 'The browser tab shows a sample name' : 'The page has no name',
+      why: `The browser tab and Google show ${title ? `"${title}"` : 'only a web address'} instead of your company name.`,
+      fix: 'Choose a name, such as "Company name | What you do", and ask your developer to add it.',
+      developer: 'Set a real <title> on this page.',
       places: [title ? `Browser tab says "${title}"` : 'Browser tab shows only the address'],
     }));
   }
@@ -67,8 +68,9 @@ export function findTextLeftovers(blocks: TextBlock[]): Issue[] {
     issues.push(issue({
       id: 'sample-text', kind: 'bug', severity: 'high', penalty: repeatedPenalty(18, lorem.length, 35), count: lorem.length,
       title: 'Sample text is still on the page',
-      why: '"Lorem ipsum" is filler text that was meant to be replaced before going live.',
-      fix: 'Replace it with real text, or remove that part.',
+      why: 'Meaningless "Lorem ipsum" words where your own text should be.',
+      fix: 'Write your own text for this spot, or remove it.',
+      developer: 'Replace the placeholder text in the page or in its content editor.',
       places: placesOf(lorem.map(({ element }) => element)),
     }));
   }
@@ -81,9 +83,10 @@ export function findTextLeftovers(blocks: TextBlock[]): Issue[] {
     issues.push(issue({
       id: 'unfilled-values', kind: 'bug', severity: 'high', penalty: repeatedPenalty(18, unfilled.length, 35),
       count: unfilled.length,
-      title: 'Broken values are shown to visitors',
-      why: 'Words like "undefined" or "NaN" appear where a real name, price or date should be.',
-      fix: 'Find where this value comes from, and show something sensible when it is empty.',
+      title: 'Broken words are showing on the page',
+      why: 'Words like "undefined" or "NaN" where a name, price or date should be.',
+      fix: 'Ask your developer to find out why the real name, price or date is missing.',
+      developer: 'Find where this value comes from, and show something sensible when it is empty.',
       places: placesOf(unfilled.map(({ element }) => element)),
     }));
   }
@@ -94,7 +97,7 @@ export function findTextLeftovers(blocks: TextBlock[]): Issue[] {
     footer.checkVisibility() && oldCopyrightYear(footer.textContent ?? '', today) !== null);
   if (dated) {
     issues.push(issue({
-      id: 'old-copyright', kind: 'bug', severity: 'low', penalty: 5,
+      id: 'old-copyright', kind: 'tip', severity: 'low', penalty: 5,
       title: 'Copyright year is out of date',
       why: 'It makes the website look abandoned.',
       fix: 'Update the year, or let the code fill in the current year.',
@@ -123,9 +126,10 @@ export function findLinkLeftovers(anchors: HTMLAnchorElement[]): Issue[] {
     issues.push(issue({
       id: 'social-links', kind: 'bug', severity: 'medium', penalty: repeatedPenalty(12, social.length, 25),
       count: social.length,
-      title: "Social links do not open the company's page",
-      why: 'They are still sample links, so visitors who want to follow the company cannot.',
-      fix: 'Add the full address of the company profile, or remove the icon.',
+      title: 'Social media icons do not open your page',
+      why: 'They click the icon to follow you, but never reach your company.',
+      fix: 'Give your developer the links to your own social media pages.',
+      developer: 'These are still sample links. Add the full address of the company profile, or remove the icon.',
       places: placesOf(social, (anchor) =>
         SOCIAL_HOSTS.test(anchor.hostname) ? `Only opens ${anchor.hostname}` : 'Has no address, so it goes nowhere'),
     }));
@@ -141,9 +145,10 @@ export function findLinkLeftovers(anchors: HTMLAnchorElement[]): Issue[] {
       issues.push(issue({
         id: 'local-addresses', kind: 'bug', severity: 'high', penalty: repeatedPenalty(20, local.length, 40),
         count: local.length,
-        title: "Addresses point to the developer's own computer",
-        why: 'They worked while the site was being built, but they are broken for every visitor.',
-        fix: 'Replace "localhost" with the real website address.',
+        title: "Some parts only work on the developer's computer",
+        why: 'These links or pictures do not open for anyone else.',
+        fix: 'Ask your developer to put in the real website address.',
+        developer: 'Replace "localhost" with the real website address.',
         places: placesOf(local, (element) => shortUrl(element instanceof HTMLAnchorElement ? element.href : element.src)),
       }));
     }
@@ -156,9 +161,10 @@ export function findLinkLeftovers(anchors: HTMLAnchorElement[]): Issue[] {
     issues.push(issue({
       id: 'sample-contact', kind: 'bug', severity: 'high', penalty: repeatedPenalty(18, contact.length, 30),
       count: contact.length,
-      title: 'Phone or email link is wrong',
-      why: 'Customers who tap it cannot reach the company.',
-      fix: 'Put the real phone number or email address in the link.',
+      title: 'The phone or email link is wrong',
+      why: 'They tap it to contact you, but reach nobody.',
+      fix: 'Give your developer your correct phone number or email address.',
+      developer: 'Put the real phone number after tel: or the real email address after mailto: in the link.',
       places: placesOf(contact, (anchor) => `Link is "${href(anchor)}"`),
     }));
   }

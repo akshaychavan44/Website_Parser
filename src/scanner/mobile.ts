@@ -5,50 +5,57 @@ import { findLayoutProblems, isSetUpForPhones, type LayoutType } from './layout'
 import { placesOf } from './place';
 import { checkScreens } from './screen-check';
 
-type LayoutBug = Pick<Issue, 'title' | 'why' | 'fix' | 'severity' | 'penalty'>;
+type LayoutBug = Pick<Issue, 'title' | 'why' | 'fix' | 'developer' | 'severity' | 'penalty'>;
 
 const LAYOUT_BUGS: Record<LayoutType, LayoutBug> = {
   wide: {
     severity: 'high', penalty: 28,
-    title: 'Page is too wide for the screen',
-    why: 'Visitors have to drag the page sideways, or their phone makes everything smaller to fit it in.',
-    fix: 'Use max-width: 100% on the items below, and avoid fixed widths.',
+    title: 'The page is too wide for the screen',
+    why: 'They have to drag the page sideways, or everything looks tiny.',
+    fix: 'Ask your developer to make the page fit this screen.',
+    developer: 'Use max-width: 100% on the items below, and avoid fixed widths.',
   },
   'no-menu': {
     severity: 'high', penalty: 24,
     title: 'The menu disappears on phones',
-    why: 'The menu links are hidden and there is no menu button, so phone visitors cannot reach the other pages.',
-    fix: 'Add a menu button that opens the links on small screens.',
+    why: 'No menu and no menu button, so people on phones cannot reach your other pages.',
+    fix: 'Ask your developer to add a menu button for phones.',
+    developer: 'Add a menu button that opens the links on small screens.',
   },
   cut: {
     severity: 'high', penalty: 22,
     title: 'Text runs off the edge of the screen',
-    why: 'Part of the text is cut off, and visitors cannot scroll to read it.',
-    fix: 'Let the text wrap (white-space: normal), or make it smaller on this screen size.',
+    why: 'Part of the text is cut off, and they cannot scroll to read it.',
+    fix: 'Ask your developer to let the text continue on the next line.',
+    developer: 'Let the text wrap (white-space: normal), or make it smaller on this screen size.',
   },
   overlap: {
     severity: 'high', penalty: 20,
-    title: 'Items sit on top of each other',
-    why: 'Text or buttons overlap, so visitors cannot read or tap them properly.',
-    fix: 'Give them room on this screen size: remove fixed heights, negative margins and position: absolute, or stack them with flex-wrap.',
+    title: 'Things lie on top of each other',
+    why: 'Text or buttons overlap, so they are hard to read or tap.',
+    fix: 'Ask your developer to give them more room.',
+    developer: 'Give them room on this screen size: remove fixed heights, negative margins and position: absolute, or stack them with flex-wrap.',
   },
   covered: {
     severity: 'medium', penalty: 14,
     title: 'The top bar covers the main heading',
-    why: 'Visitors cannot read the heading when the page opens.',
-    fix: 'Add space at the top of the page (padding-top) as tall as the bar.',
+    why: 'They cannot read the heading when the page opens.',
+    fix: 'Ask your developer to move the heading below the bar.',
+    developer: 'Add space at the top of the page (padding-top) as tall as the bar.',
   },
   squeezed: {
     severity: 'medium', penalty: 14,
     title: 'Text is squeezed into a thin column',
     why: 'Only a few letters fit on each line, so it is very hard to read.',
-    fix: 'Put the columns under each other on this screen size.',
+    fix: 'Ask your developer to make this column wider.',
+    developer: 'Put the columns under each other on this screen size.',
   },
   stretched: {
     severity: 'medium', penalty: 10,
     title: 'Pictures are stretched or squashed',
     why: 'People and products look the wrong shape.',
-    fix: 'Use height: auto, or object-fit: cover, on the picture.',
+    fix: 'Ask your developer to keep the real shape of these pictures.',
+    developer: 'Use height: auto, or object-fit: cover, on the picture.',
   },
 };
 const LAYOUT_TYPES = Object.keys(LAYOUT_BUGS) as LayoutType[];
@@ -121,9 +128,10 @@ export async function scanMobile(): Promise<CategoryResult> {
   if (!(isBlocked ? isSetUpForPhones(document) : checked.isSetUpForPhones)) {
     issues.push(issue({
       id: 'no-viewport', kind: 'bug', severity: 'high', penalty: 40,
-      title: 'Not set up for phones',
-      why: 'Phones will show a tiny, zoomed-out copy of the desktop page.',
-      fix: 'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to the page.',
+      title: 'The page is not made for phones',
+      why: 'On a phone everything is tiny, so they must zoom in to read.',
+      fix: 'Ask your developer to set the page up for phones. It starts with one line of code.',
+      developer: 'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to the page.',
     }));
   }
 

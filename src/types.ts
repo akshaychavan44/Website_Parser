@@ -1,10 +1,12 @@
 import type { LayoutProblem } from './scanner/layout';
+import type { CompanyReport } from './company-report';
+import type { Box, Picture } from './picture';
 import type { ScreenId } from './screens';
 
 export const CATEGORY_IDS = ['links', 'use', 'errors', 'mobile', 'design', 'speed', 'security', 'accessibility'] as const;
 export type CategoryId = (typeof CATEGORY_IDS)[number];
 
-/** A bug is something anyone can see or check. A tip is good practice, and never shown as a bug. */
+/** A bug is a real problem that was proven. A tip is a small suggestion, kept apart and never part of the score. */
 export type Kind = 'bug' | 'tip';
 
 export type Severity = 'high' | 'medium' | 'low';
@@ -18,6 +20,8 @@ export interface Place {
   /** The exact fact behind the problem, e.g. the hidden name or the error number. */
   detail?: string;
   selector?: string;
+  /** The first words of a line that lies directly inside a big item, such as the page itself. Then only that line is meant. */
+  text?: string;
   /** Screen sizes where it goes wrong. Missing for problems that do not depend on the size. */
   screens?: ScreenId[];
 }
@@ -32,9 +36,12 @@ export interface Issue {
   id: string;
   kind: Kind;
   title: string;
-  /** Why it matters, in plain words. */
+  /** For a bug: what visitors see. For a tip: why it matters. Always in words that anyone understands. */
   why: string;
+  /** For a bug: what the owner of the website can do or ask for, without technical words. */
   fix: string;
+  /** The technical fix. Missing for tips, and in scans saved before it existed. */
+  developer?: string;
   severity: Severity;
   /** Points taken off the category's 100. */
   penalty: number;
@@ -89,6 +96,8 @@ export interface Report {
   pagesChecked: number;
   pagesSkipped: number;
   stoppedEarly: boolean;
+  /** Which way of scoring was used, as scores can only be compared when it is the same. Missing in the oldest scans. */
+  rules?: number;
 }
 
 export interface ScanOptions {
@@ -153,15 +162,32 @@ export type PanelToPhone =
   | { type: 'touch'; kind: 'touchStart' | 'touchMove' | 'touchEnd'; x: number; y: number }
   | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number }
   | { type: 'point'; id: number; selector: string; appearMs: number; isCalm: boolean }
-  | { type: 'is-shown'; id: number }
+  | { type: 'where'; id: number }
   | { type: 'stop' };
 export type PhoneToPanel =
   | { type: 'ready' }
   | { type: 'failed' }
   /** A JPEG in base64. Chrome sometimes photographs the whole window, `width` by `height`, with the phone in its top left corner. */
   | { type: 'frame'; data: string; width: number; height: number }
-  | { type: 'answer'; id: number; value: boolean };
+  /** To "point" whether the item can be seen, and to "where" its spot on the phone, or null while it cannot be seen. */
+  | { type: 'answer'; id: number; value: boolean | Box | null };
 
+export interface SaveScanRequest {
+  type: typeof SAVE_SCAN;
+  report: Report;
+  /** The same scan before something was added to it. */
+  replaces: number | null;
+  /** By problem. */
+  pictures: Record<string, Picture>;
+}
+export interface OpenReportRequest {
+  type: typeof OPEN_REPORT;
+  report: CompanyReport;
+  /** The saved scan it was made from. */
+  scan: number | null;
+  /** All pictures of that scan when some are new, otherwise null. */
+  pictures: Record<string, Picture> | null;
+}
 /** `id` is null when nothing is kept on purpose, as in a private window. */
 export type SaveAnswer = { id: number | null } | { error: string };
 /** Start of the name a report is stored under until Chrome is closed. */
@@ -171,7 +197,7 @@ export interface CaptureRequest {
   type: typeof CAPTURE;
   format: 'png' | 'jpeg';
   /** Part of the window to keep, in page pixels. Needs `viewWidth` to match them to the picture. */
-  area?: { x: number; y: number; width: number; height: number };
+  area?: Box;
   viewWidth?: number;
 }
 

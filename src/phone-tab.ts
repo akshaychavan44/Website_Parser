@@ -249,8 +249,8 @@ async function showLive(port: chrome.runtime.Port, near: chrome.tabs.Tab, url: s
       } else if (message.type === 'point') {
         tab.run('point', message.selector, message.appearMs, message.isCalm).catch(() => false)
           .then((value) => post({ type: 'answer', id: message.id, value }));
-      } else if (message.type === 'is-shown') {
-        tab.run('isShown').catch(() => false).then((value) => post({ type: 'answer', id: message.id, value }));
+      } else if (message.type === 'where') {
+        tab.run('where').catch(() => null).then((value) => post({ type: 'answer', id: message.id, value }));
       } else if (message.type === 'stop') {
         tab.run('stop').catch(fail);
       }

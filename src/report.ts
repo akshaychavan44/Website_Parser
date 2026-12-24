@@ -1,4 +1,4 @@
-import { average, overallScore } from './score';
+import { average, overallScore, SCORE_RULES } from './score';
 import { SCREENS } from './screens';
 import {
   CATEGORY_IDS,
@@ -75,5 +75,6 @@ export function buildReport(
     pagesChecked: pages.length,
     pagesSkipped: extra.pagesSkipped ?? 0,
     stoppedEarly: extra.stoppedEarly ?? false,
+    rules: SCORE_RULES,
   };
 }

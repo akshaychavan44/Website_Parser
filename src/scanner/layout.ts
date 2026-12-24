@@ -423,7 +423,8 @@ export function lookAt(view: Window, mayScroll: boolean): ScreenLook {
   const { links, canOpen, header } = readMenu(view);
   return {
     problems: findLayoutProblems(view, mayScroll),
-    menu: { links, canOpen, place: header ? placeOf(header) : null },
+    // A header that shows nothing cannot be pointed at.
+    menu: { links, canOpen, place: header && isVisible(header) ? placeOf(header) : null },
     isSetUpForPhones: isSetUpForPhones(view.document),
   };
 }

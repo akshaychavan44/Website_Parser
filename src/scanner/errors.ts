@@ -47,9 +47,10 @@ export function scanErrors(): CategoryResult {
   if (own.length > 0) {
     issues.push(issue({
       id: 'code-errors', kind: 'bug', severity: 'high', penalty: repeatedPenalty(20, own.length, 45), count: own.length,
-      title: 'The website code crashes',
-      why: 'An error happens while the page opens, so something on it may not work.',
-      fix: 'Open the page, press F12 and choose Console. The same red error shows which file and line to correct.',
+      title: 'Something on the page crashes',
+      why: 'A button, slider or form may not work, and no message says why.',
+      fix: 'Ask your developer to correct this error.',
+      developer: 'It happens while the page opens. Press F12 and choose Console: the same red error shows which file and line to correct.',
       places: own.map(({ message, file, line }) => ({ what: message, detail: `In ${shortUrl(file)}, line ${line}` })),
     }));
   }
@@ -58,9 +59,10 @@ export function scanErrors(): CategoryResult {
     issues.push(issue({
       id: 'failed-files', kind: 'bug', severity: 'high', penalty: repeatedPenalty(18, failed.length, 45),
       count: failed.length,
-      title: 'Files the page needs do not load',
-      why: 'The page asks for these files but the server answers with an error, so its look or a feature may be broken.',
-      fix: 'Upload the missing file, correct its address, or check the server logs for errors 500 and above.',
+      title: 'Parts of the page do not load',
+      why: 'The page may look wrong, or something on it may not work.',
+      fix: 'Ask your developer to put the missing files back.',
+      developer: 'The page asks for these files but the server answers with an error. Upload the file, correct its address, or check the server logs for errors 500 and above.',
       places: failed.map((file) => ({ what: shortUrl(file.name), detail: `Error ${file.responseStatus}` })),
     }));
   }

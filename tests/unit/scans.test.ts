@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareReports, groupByWebsite, previousOf, readBackup, summarize, writeBackup, type ScanSummary } from '../../src/history/scans';
+import { compareReports, groupByWebsite, isSameScoring, previousOf, readBackup, summarize, writeBackup, type ScanSummary } from '../../src/history/scans';
 import type { Report, ReportCategory } from '../../src/types';
 
 const bug = (id: string, kind: 'bug' | 'tip' = 'bug') => ({
@@ -33,6 +33,12 @@ it('lists each website once, the last scanned first', () => {
   ]);
 });
 
+it('does not compare scores that were worked out differently', () => {
+  expect(summarize(report([], { rules: 2 }), 5).rules).toBe(2);
+  expect(isSameScoring(scan(1), scan(2))).toBe(true);
+  expect(isSameScoring(scan(1), scan(2, { rules: 2 }))).toBe(false);
+});
+
 describe('what changed', () => {
   it('names new and missing bugs', () => {
     expect(compareReports(report([links(80, 'a', 'b')]), report([links(80, 'b', 'c')]))).toEqual({ added: ['Title of a'], gone: ['Title of c'] });
@@ -49,6 +55,16 @@ describe('what changed', () => {
 describe('backup files', () => {
   const scans = [{ savedAt: 5, report: report([{ ...links(80, 'a'), note: 'n', screens: [{ id: 'phone', problems: null }] }]) }];
   it('reads back what was written', () => expect(readBackup(writeBackup(scans))).toEqual(scans));
+  it('keeps the newer details too', () => {
+    const [category] = [links(80, 'a')];
+    const [found] = category?.issues ?? [];
+    if (!category || !found) throw new Error('No bug');
+    Object.assign(found, { developer: 'Set the address.' });
+    Object.assign(found.pages[0]?.places[0] ?? {}, { text: 'import Script' });
+    const newer = [{ savedAt: 6, report: report([category], { rules: 2 }) }];
+    expect(readBackup(writeBackup(newer))).toEqual(newer);
+    expect(readBackup(writeBackup(newer).replace('"Set the address."', '5'))).toBeNull();
+  });
   it.each([
     ['other text', 'hello'],
     ['another JSON file', '{"scans":[]}'],

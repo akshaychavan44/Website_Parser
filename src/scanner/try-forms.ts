@@ -75,9 +75,10 @@ export function formIssues(tried: TriedForm[]): Issue[] {
   if (crashed.length > 0) {
     issues.push(issue({
       id: 'form-crash', kind: 'bug', severity: 'high', penalty: repeatedPenalty(30, crashed.length, 50), count: crashed.length,
-      title: 'Sending a form crashes the website code',
-      why: 'An error happens when a filled-in form is sent, so the message probably never arrives.',
-      fix: 'Open the page, press F12 and choose Console, then send the form. The red error shows which line to correct.',
+      title: 'A form breaks when it is sent',
+      why: 'They fill in the form and press send, but their message probably never reaches you.',
+      fix: 'Ask your developer to repair this form.',
+      developer: 'An error happens when the filled-in form is sent. Press F12 and choose Console, then send the form. The red error shows which line to correct.',
       places: crashed.map(({ place, crash }) => ({ ...place, ...(crash ? { detail: `${crash.message} (${shortUrl(crash.file)}, line ${crash.line})` } : {}) })),
     }));
   }
@@ -86,8 +87,9 @@ export function formIssues(tried: TriedForm[]): Issue[] {
     issues.push(issue({
       id: 'form-dead', kind: 'bug', severity: 'high', penalty: repeatedPenalty(30, dead.length, 50), count: dead.length,
       title: 'The send button of a form does nothing',
-      why: 'The form was filled in correctly, but pressing the button changed nothing. Visitors cannot get in touch.',
-      fix: 'Connect the button to the code or address that should receive the answers.',
+      why: 'They fill in the form and press the button, but nothing happens. They cannot contact you.',
+      fix: 'Ask your developer to make this button send the form.',
+      developer: 'Connect the button to the code or address that should receive the answers.',
       places: dead.map(({ place }) => place),
     }));
   }
@@ -96,8 +98,9 @@ export function formIssues(tried: TriedForm[]): Issue[] {
     issues.push(issue({
       id: 'form-nowhere', kind: 'bug', severity: 'high', penalty: repeatedPenalty(30, lost.length, 50), count: lost.length,
       title: 'A form does not send its answers to anyone',
-      why: 'The form has no address and no code that receives the answers. Pressing the button only opens the same page again.',
-      fix: 'Add the address that should receive the answers (action) and method="post", or connect a form service.',
+      why: 'They press send and the same page opens again. You never receive their message.',
+      fix: 'Ask your developer to connect this form to your email.',
+      developer: 'The form has no address and no code that receives the answers. Add an action address and method="post", or connect a form service.',
       places: lost.map(({ place }) => place),
     }));
   }

@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test';
-import { panel, row, test, type Extension } from './fixtures';
+import { panel, problems, row, test, type Extension } from './fixtures';
 
 const DONE = { timeout: 50_000 };
-const bugs = (page: Page) => row(page, 'use').locator('.details > .issue');
+const bugs = (page: Page) => problems(page, 'use');
 
 async function scan(extension: Extension, address: string, real = false): Promise<Page> {
   const page = await extension.context.newPage();
@@ -28,18 +28,18 @@ test('finds broken buttons, links, menu and forms', async ({ site, extension }) 
   const page = await scan(extension, `${site.url}/use/bad`);
   const issue = (title: string) => bugs(page).filter({ hasText: title });
   await expect(bugs(page).locator('h3')).toHaveText([
-    'A form cannot be sent', 'The phone menu does not open', 'Pressing a button crashes the website code',
-    'A button opens a page that does not exist', 'Menu links that do not open their page',
-    'A form refuses some correct email addresses', 'Buttons that do nothing']);
-  await expect(issue('Buttons that do nothing').locator('.what')).toHaveText(['Button "View gallery"']);
-  await expect(issue('crashes the website code').locator('li')).toContainText('Button "Show prices"');
-  await expect(issue('crashes the website code')).toContainText('showPrices is not defined (/use.js, line 1)');
+    'A form cannot be sent', 'The phone menu does not open', 'A button breaks when it is pressed',
+    'A button opens a page that does not exist', 'Some menu links do not work',
+    'A form refuses some correct email addresses', 'Some buttons do nothing']);
+  await expect(issue('Some buttons do nothing').locator('.what')).toHaveText(['Button "View gallery"']);
+  await expect(issue('breaks when it is pressed').locator('li')).toContainText('Button "Show prices"');
+  await expect(issue('breaks when it is pressed')).toContainText('showPrices is not defined (/use.js, line 1)');
   await expect(issue('opens a page that does not exist')).toContainText('Opens /no-such-page (error 404)');
-  await expect(issue('Menu links that do not open').locator('.what')).toHaveText(['Link "About"']);
+  await expect(issue('Some menu links do not work').locator('.what')).toHaveText(['Link "About"']);
   await expect(issue('The phone menu does not open').locator('.on')).toHaveText('Goes wrong on phone');
   await expect(issue('A form cannot be sent')).toContainText('This box is hidden');
   await expect(issue('refuses some correct email')).toContainText('maria@lopez.photography');
-  await expect(row(page, 'use').locator('.tips h3')).toHaveText(['Email box may accept a wrong address', 'Form may be sent empty']);
+  await expect(row(page, 'use').locator('.issue h3')).toHaveText(['Email box may accept a wrong address', 'Form may be sent empty']);
   expect(site.requests.filter((request) => request.includes('/api/') || request.startsWith('POST'))).toEqual([]);
 });
 
@@ -72,7 +72,7 @@ test('fills in forms with made-up answers, and nothing gets out', async ({ site,
 test('finds forms that crash, do nothing or lead nowhere', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/use/forms-bad`);
   const issue = (title: string) => bugs(page).filter({ hasText: title });
-  await expect(issue('Sending a form crashes the website code').locator('li')).toContainText('mailer is not defined (/forms-bad.js, line 1)');
+  await expect(issue('A form breaks when it is sent').locator('li')).toContainText('mailer is not defined (/forms-bad.js, line 1)');
   await expect(issue('The send button of a form does nothing').locator('.what')).toHaveText(['Button "Send request"']);
   await expect(issue('A form does not send its answers to anyone').locator('.what')).toHaveText(['Button "Send note"']);
   await expect(bugs(page)).toHaveCount(3);
@@ -81,7 +81,7 @@ test('finds forms that crash, do nothing or lead nowhere', async ({ site, extens
 test('opens the hidden copy on a website that forbids it elsewhere, and restores its rule', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url.replace('localhost', '127.0.0.1')}/layout/no-frames`, true);
   await expect(row(page, 'use')).toContainText('in a hidden copy of the page');
-  await expect(row(page, 'mobile').locator('.screens')).toContainText('problem');
+  await expect(panel(page).locator('.screens')).toContainText('problem');
   expect(await extension.worker.evaluate(() => chrome.declarativeNetRequest.getSessionRules())).toEqual([]);
 });
 

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { panel, row, test, type Extension } from './fixtures';
+import { panel, problems, test, type Extension } from './fixtures';
 
 const DONE = { timeout: 50_000 };
 const KEY = 'sk-ant-test-key';
@@ -32,12 +32,14 @@ async function standIn(extension: Extension, status = 200): Promise<() => Promis
 const setKey = (extension: Extension, key: string | null) => extension.worker.evaluate(
   (value) => (value ? chrome.storage.local.set({ 'ai-key': value }) : chrome.storage.local.remove('ai-key')), key);
 
+const brokenLinks = (page: Page) => problems(page, 'links').filter({ hasText: 'Some links open an error page' });
+
 async function openBug(extension: Extension, address: string): Promise<Page> {
   const page = await extension.context.newPage();
   await page.goto(address);
   await extension.clickIcon(page);
   await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
-  await row(page, 'links').getByRole('button').first().click();
+  await brokenLinks(page).getByText('For the developer').click();
   return page;
 }
 
@@ -47,9 +49,9 @@ test('explains a bug, and sends only a cleaned piece of it', async ({ site, exte
   const calls = await standIn(extension);
   await setKey(extension, KEY);
   const page = await openBug(extension, `${site.url}/private`);
-  const bug = row(page, 'links').locator('.issue', { hasText: 'Broken links' });
+  const bug = brokenLinks(page);
   await bug.getByText('See what is shared').click();
-  await expect(bug.locator('.ai pre').first()).toContainText('Problem: Broken links');
+  await expect(bug.locator('.ai pre').first()).toContainText('Problem: Some links open an error page');
   const shown = await bug.locator('.ai pre').first().textContent();
   expect(await calls(), 'nothing is sent before the button is pressed').toEqual([]);
 
@@ -75,7 +77,7 @@ test('without a key it copies the bug for Gemini, and sends nothing', async ({ s
   const calls = await standIn(extension);
   await setKey(extension, null);
   const page = await openBug(extension, `${site.url}/private`);
-  const bug = row(page, 'links').locator('.issue', { hasText: 'Broken links' });
+  const bug = brokenLinks(page);
   await bug.getByRole('button', { name: 'Copy for Gemini' }).click();
   await expect(bug.getByRole('status')).toContainText('Copied. Now press "Ask Gemini"');
   await expect(bug.getByRole('button', { name: 'Explain with AI' })).toBeHidden();
@@ -94,21 +96,21 @@ test('copies on websites without https too', async ({ site, extension }) => {
   expect(await page.evaluate(() => 'clipboard' in navigator), 'Chrome hides its usual way of copying here').toBe(false);
   await extension.clickRealIcon(page);
   await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
-  await row(page, 'links').getByRole('button').first().click();
-  const bug = row(page, 'links').locator('.issue', { hasText: 'Broken links' });
+  const bug = brokenLinks(page);
+  await bug.getByText('For the developer').click();
   await bug.getByRole('button', { name: 'Copy for Gemini' }).click();
   await expect(bug.getByRole('status')).toContainText('Copied.');
   await expect(panel(page).locator('.copy-helper')).toHaveCount(0);
   await page.getByLabel('Note').fill('');
   await page.getByLabel('Note').press('Control+V');
-  await expect(page.getByLabel('Note')).toHaveValue(/I am not a programmer.*Problem: Broken links/);
+  await expect(page.getByLabel('Note')).toHaveValue(/I am not a programmer.*Problem: Some links open an error page/);
 });
 
 test('a refused key leads to the settings', async ({ site, extension }) => {
   await standIn(extension, 401);
   await setKey(extension, KEY);
   const page = await openBug(extension, `${site.url}/private`);
-  const bug = row(page, 'links').locator('.issue', { hasText: 'Broken links' });
+  const bug = brokenLinks(page);
   await bug.getByRole('button', { name: 'Explain with AI' }).click();
   await expect(bug.getByRole('alert')).toContainText('was not accepted');
   const opened = extension.context.waitForEvent('page');

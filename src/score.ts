@@ -8,13 +8,13 @@ export function repeatedPenalty(base: number, count: number, max: number): numbe
   return Math.min(max, Math.round(base + (count - 1) * base * 0.15));
 }
 
-/** Tips alone can never push a score below "good": orange and red always mean a real bug. */
-const MAX_LOST_TO_TIPS = 20;
+/** Goes up when scores are worked out differently. 2: small suggestions no longer cost points. */
+export const SCORE_RULES = 2;
 
+/** Only real bugs cost points. */
 export function scoreFromIssues(issues: Pick<Issue, 'penalty' | 'kind'>[]): number {
-  const lost = (kind: Issue['kind']) =>
-    issues.filter((issue) => issue.kind === kind).reduce((sum, issue) => sum + issue.penalty, 0);
-  return Math.max(0, Math.round(100 - lost('bug') - Math.min(MAX_LOST_TO_TIPS, lost('tip'))));
+  const lost = issues.filter(({ kind }) => kind === 'bug').reduce((sum, { penalty }) => sum + penalty, 0);
+  return Math.max(0, Math.round(100 - lost));
 }
 
 /** Averages only what was measured; null when nothing was. */

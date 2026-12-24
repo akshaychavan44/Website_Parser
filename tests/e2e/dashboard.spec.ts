@@ -39,10 +39,11 @@ test('keeps every scan and shows its bugs again', async ({ site, extension }) =>
   await dashboard.getByRole('link', { name: host(site.url) }).click();
   await expect(dashboard.getByRole('heading', { level: 1 })).toHaveText(host(site.url));
 
-  const links = dashboard.locator('[data-category="links"]');
-  await links.getByRole('button').first().click();
-  await expect(links).toContainText('Broken links');
-  await expect(links).toContainText('How to fix:');
+  const links = dashboard.locator('.problem[data-area="links"]');
+  await expect(links).toContainText('Some links open an error page');
+  await expect(links).toContainText('What to do');
+  // The picture was saved together with the scan.
+  await expect(links.getByRole('img', { name: 'Picture of the problem' })).toBeVisible();
   await expect(links.getByRole('button', { name: 'Show me' }), 'the website is not open here').toHaveCount(0);
 
   // A second scan appears by itself when coming back to the page.
@@ -54,7 +55,7 @@ test('keeps every scan and shows its bugs again', async ({ site, extension }) =>
     await dashboard.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // Test browsers never hide a tab.
     await expect(dashboard.getByRole('navigation', { name: 'Scans' }).getByRole('link')).toHaveCount(2, { timeout: 500 });
   }).toPass({ timeout: 10_000 });
-  await expect(dashboard.locator('.changes')).toContainText('The same kinds of bugs as before.');
+  await expect(dashboard.locator('.changes')).toContainText('The same kinds of problems as before.');
 });
 
 test('says what to do when the background part is out of date', async ({ site, extension }) => {
@@ -103,7 +104,7 @@ test('saves and restores a backup, compares scans, and deletes only after asking
   if (!older) throw new Error('The backup is empty');
   older.savedAt -= 86_400_000;
   older.report.overall -= 10;
-  const found = older.report.categories.find(({ id }) => id === 'links')?.issues.find(({ title }) => title === 'Broken links');
+  const found = older.report.categories.find(({ id }) => id === 'links')?.issues.find(({ id }) => id === 'broken-links');
   if (!found) throw new Error('The bug is missing from the backup');
   Object.assign(found, { id: 'old-bug', title: 'Old fixed bug' });
   await dashboard.getByLabel('Backup file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
@@ -111,7 +112,7 @@ test('saves and restores a backup, compares scans, and deletes only after asking
   await expect(dashboard.locator('.change')).toContainText('Up 10 since');
 
   await dashboard.getByRole('link', { name: host(site.url) }).click();
-  await expect(dashboard.locator('.changes')).toContainText('New: Broken links');
+  await expect(dashboard.locator('.changes')).toContainText('New: Some links open an error page');
   await expect(dashboard.locator('.changes')).toContainText('No longer found: Old fixed bug');
 
   const scans = dashboard.getByRole('navigation', { name: 'Scans' }).getByRole('link');

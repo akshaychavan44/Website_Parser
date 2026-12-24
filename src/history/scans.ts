@@ -12,6 +12,8 @@ export interface ScanSummary {
   overall: number | null;
   bugs: number;
   pagesChecked: number;
+  /** See `Report`. Scores are only compared when this is the same. */
+  rules?: number;
 }
 
 export interface Website {
@@ -35,8 +37,12 @@ export function summarize(report: Report, savedAt: number): Omit<ScanSummary, 'i
   return {
     site: siteName(report.url), url: report.url, scope: report.scope, savedAt,
     overall: report.overall, bugs: realBugs(report).length, pagesChecked: report.pagesChecked,
+    ...(report.rules === undefined ? {} : { rules: report.rules }),
   };
 }
+
+/** Older scans were scored by other rules, so a higher or lower score says nothing about the website. */
+export const isSameScoring = (a: ScanSummary, b: ScanSummary): boolean => (a.rules ?? 1) === (b.rules ?? 1);
 
 const newestFirst = (a: ScanSummary, b: ScanSummary) => b.savedAt - a.savedAt || b.id - a.id;
 const page = (url: string) => url.split('#')[0];
@@ -89,9 +95,9 @@ const isScreenId = (value: unknown) => isText(value) && SCREEN_IDS.test(value);
 const isWebAddress = (value: unknown) => isText(value) && URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
 
 const isPlace = (value: unknown) => isObject(value) && isText(value.what) && isOptional(value.where, isText) &&
-  isOptional(value.detail, isText) && isOptional(value.selector, isText) && isOptional(value.screens, (ids) => isListOf(ids, isScreenId));
+  isOptional(value.detail, isText) && isOptional(value.selector, isText) && isOptional(value.text, isText) && isOptional(value.screens, (ids) => isListOf(ids, isScreenId));
 const isIssuePage = (value: unknown) => isObject(value) && isWebAddress(value.url) && isCount(value.count) && isListOf(value.places, isPlace);
-const isIssue = (value: unknown) => isObject(value) && [value.id, value.title, value.why, value.fix].every(isText) &&
+const isIssue = (value: unknown) => isObject(value) && [value.id, value.title, value.why, value.fix].every(isText) && isOptional(value.developer, isText) &&
   (value.kind === 'bug' || value.kind === 'tip') && /^(?:high|medium|low)$/.test(String(value.severity)) &&
   isCount(value.penalty) && isCount(value.count) && isListOf(value.pages, isIssuePage);
 const isScreen = (value: unknown) => isObject(value) && isScreenId(value.id) && (value.problems === null || isCount(value.problems));
@@ -100,7 +106,7 @@ const isCategory = (value: unknown) => isObject(value) && (CATEGORY_IDS as reado
 
 const isReport = (value: unknown): value is Report => isObject(value) && (value.scope === 'page' || value.scope === 'site') &&
   isWebAddress(value.url) && isScore(value.overall) && isListOf(value.categories, isCategory) && isCount(value.pagesChecked) &&
-  isCount(value.pagesSkipped) && typeof value.stoppedEarly === 'boolean';
+  isCount(value.pagesSkipped) && typeof value.stoppedEarly === 'boolean' && isOptional(value.rules, isCount);
 
 /** null when the file is not a complete backup, so nothing is half restored. */
 export function readBackup(text: string): SavedScan[] | null {

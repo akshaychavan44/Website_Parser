@@ -5,10 +5,10 @@ export function markScanStart(): void {
   firstScanAt ??= performance.now();
 }
 
+/** Whether it happened before our first check. Our own scrolling and pictures must not count against the website. */
+export const isFromPage = ({ startTime }: PerformanceEntry): boolean => startTime < (firstScanAt ?? Infinity);
+
 /** Files the page itself asked for. */
 export function pageFiles(): PerformanceResourceTiming[] {
-  const limit = firstScanAt ?? Infinity;
-  return (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(
-    (file) => file.startTime < limit,
-  );
+  return (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(isFromPage);
 }

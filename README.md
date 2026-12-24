@@ -1,12 +1,14 @@
 # WebAudit AI
 
 A Chrome extension. Click its icon on any website and a box opens in the top-right corner with a
-score out of 100 for Links & Images, Buttons & Forms, Page Errors, Mobile & Layout, Text & Design, Speed, Security and
-Accessibility. Click a row to see what is wrong and how to fix it.
+score out of 100 and one list of the problems to fix, the most serious first. It covers Links & Images, Buttons & Forms,
+Page Errors, Mobile & Layout, Text & Design, Speed, Security and Accessibility.
 
-**Real bugs** are things anyone can see or check, such as a broken link or a page too wide for a phone.
-Good practice that visitors would not notice is kept apart under **Extra suggestions**, and can never
-turn a score orange or red.
+Every problem is a card in simple words: a picture with a red box around it, what visitors see, and what to do. The technical
+fix is in a closed part **For the developer**. Problems that cannot be photographed, such as old software, get a simple drawing.
+
+**Problems** are only shown when they are proven, such as a broken link or a page too wide for a phone. Good practice that
+visitors would not notice is kept apart at the bottom under **Scores and small suggestions**, and never changes the score.
 
 - **Six screen sizes:** the page is opened as a small phone, phone, large phone, tablet, laptop and desktop,
   and checked for sideways scrolling, overlapping or cut-off items, squeezed text, stretched pictures and missing menus.
@@ -15,7 +17,8 @@ turn a score orange or red.
 - **Buttons & Forms:** presses buttons, menu links and the phone menu in a hidden copy of the page, and finds ones that
   do nothing, crash or open a missing page. Contact and sign-up forms are filled with made-up answers in that copy, to see
   whether their button works. Nothing is ever sent. Login, payment, search and upload forms are only read.
-- **Show me / Save picture:** points at a bug (at the screen size where it happens) and saves a picture of it.
+- **Show me / Save picture:** points at a bug (at the screen size where it happens) and saves a picture of it. Pictures for the cards
+  are taken by themselves after a scan, so keep the tab in front until the results appear.
 - **Copy for Gemini:** copies a bug with a ready question, to paste into "Ask Gemini" in Chrome. Free, no key needed.
 - **Explain with AI (optional, paid):** explains one bug in simple words and suggests the code to fix it. Needs your own Claude API key.
 - **Make company report:** a page with the real bugs, pictures and fixes, ready to save as PDF, plus a short message to send.
@@ -65,12 +68,15 @@ The **Explain with AI** button then appears on bugs. The key is checked, then sa
 - `src/phone-tab.ts` opens the page in a background tab in Chrome's phone mode (the `debugger` permission), and
   `src/phone-page.ts` measures it there. While it is open, Chrome shows a "started debugging this browser" bar.
 - `src/scanner/use-words.ts` lists buttons that are never pressed, such as Buy, Delete and Log out.
-- `src/panel/` draws the box, the screen-size view and takes pictures.
+- `src/panel/` draws the box, the screen-size view and takes pictures. `problems.ts` makes the cards, `drawings.ts` the drawings.
+- Each problem has its words in three parts: `why` (what visitors see), `fix` (what to do) and `developer` (the technical fix).
 - `src/report-page/` is the company report. `src/dashboard-page/` is My websites.
 - `src/history/` saves scans in the extension's own database, compares them, and checks backup files before restoring.
 - `src/ai/question.ts` decides what is sent to the AI and removes private details. `src/ai/ask.ts` sends it.
 - `src/settings-page/` is where the AI key is added. Code running in websites cannot read it.
 - `src/background.ts` opens the other pages one at a time in a muted background tab, then closes them.
+- `src/scanner/visible-code.ts` finds computer code and server errors printed on the page, `backgrounds.ts` missing background pictures.
+- `src/scanner/security.ts` holds the dates when official PHP safety updates end. Add new versions from [php.net](https://www.php.net/supported-versions.php) once a year.
 - `src/urls.ts` lists addresses that are never opened, such as log out, delete and checkout.
 
 ## Limits
@@ -84,7 +90,10 @@ The **Explain with AI** button then appears on bugs. The key is checked, then sa
   Items hidden in a closed menu or slider get no picture, and the report page tells you how many are missing.
 - A company report's own page works until Chrome is closed. Open it again from My websites, or save the PDF. Changes typed into it are not saved.
 - Removing the extension deletes the saved scans, so save a backup first. Backups do not include pictures.
-- The 50 newest scans of each website are kept. Pictures are saved only for scans with a company report.
+- The 50 newest scans of each website are kept, with their pictures.
+- Scores from before December 2026 also counted small suggestions, so they are lower and are not compared with newer ones.
+- A large pop-up that covers a problem is made invisible while its picture is taken or while it is shown to you, and then put back.
+- PHP is only called old when the server names its version. Some hosting companies add safety fixes of their own, which cannot be seen from outside.
 - Code errors happen while a page loads, so the page is opened once more in a background tab. Chrome asks for permission once per website.
 - Up to 15 buttons and 8 menu links are tried per page. Buttons inside forms, and ones named in another alphabet, are skipped.
   A whole website scan tries the shared top and bottom of the pages only once.

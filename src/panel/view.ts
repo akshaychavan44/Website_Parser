@@ -1,9 +1,10 @@
 import { rate, type Rating } from '../score';
 import { pageName } from '../page-name';
+import type { Picture } from '../picture';
 import { SCREENS, screenNames, type ScreenId } from '../screens';
-import { buildQuestion } from '../ai/question';
-import { aiView, type AiActions } from './ai-view';
-import type { CategoryId, Place, Report, ReportCategory, ReportIssue, ScreenResult, Severity } from '../types';
+import type { AiActions } from './ai-view';
+import { problemsView } from './problems';
+import type { CategoryId, Place, Report, ReportCategory, ReportIssue, ScreenResult } from '../types';
 
 const NAMES: Record<CategoryId, string> = {
   links: 'Links & Images', use: 'Buttons & Forms', errors: 'Page Errors', mobile: 'Mobile & Layout', design: 'Text & Design',
@@ -11,11 +12,6 @@ const NAMES: Record<CategoryId, string> = {
 };
 export const VERDICTS: Record<Rating, string> = {
   good: 'Good', fair: 'Needs work', poor: 'Poor', unknown: 'Not measured',
-};
-const SEVERITIES: Record<Severity, { text: string; rating: Rating }> = {
-  high: { text: 'Fix first', rating: 'poor' },
-  medium: { text: 'Should fix', rating: 'fair' },
-  low: { text: 'Small', rating: 'unknown' },
 };
 
 type Child = Node | string | null | undefined | false;
@@ -50,14 +46,14 @@ export function withScore<T extends HTMLElement>(element: T, percent: number): T
   return element;
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 function pagePath(address: string): string {
   const url = new URL(address);
   return url.pathname + url.search;
 }
 
-const sameAddress = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
+export const sameAddress = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
 
 export interface Actions {
   ai: AiActions;
@@ -75,7 +71,7 @@ export interface PageActions {
   findErrors(): void;
 }
 
-function itemOnThisPage(place: Place, url: string): Element | null {
+export function itemOnThisPage(place: Place, url: string): Element | null {
   return place.selector && sameAddress(url, location.href) ? document.querySelector(place.selector) : null;
 }
 
@@ -115,7 +111,7 @@ function repeatedItems(found: ReportIssue): string[] {
     .map(([what, pages]) => `${what} is on ${pages} pages. It is probably one shared part, so one fix may solve them all.`);
 }
 
-function places(found: ReportIssue, actions: Actions): HTMLElement | null {
+export function places(found: ReportIssue, actions: Actions): HTMLDetailsElement | null {
   const isSite = found.pages.length > 1;
   if (!isSite && found.pages.every((page) => page.places.length === 0)) return null;
   const groups = found.pages.map((page) => {
@@ -135,20 +131,16 @@ function places(found: ReportIssue, actions: Actions): HTMLElement | null {
     ...repeatedItems(found).map((text) => h('p', { class: 'tip' }, text)), ...groups);
 }
 
-function issueView(found: ReportIssue, scope: Report['scope'], actions: Actions): HTMLElement {
-  const severity = SEVERITIES[found.severity];
+function tipView(found: ReportIssue, scope: Report['scope'], actions: Actions): HTMLElement {
   const facts = [
     found.count > 1 && `found ${found.count} times`,
     scope === 'site' && `on ${plural(found.pages.length, 'page')}`,
   ].filter(Boolean).join(', ');
   return h('div', { class: 'issue' },
     h('h3', {}, found.title),
-    found.kind === 'bug'
-      ? h('div', { class: `meta ${severity.rating}` }, h('b', {}, severity.text), facts && ` · ${facts}`)
-      : facts && h('div', { class: 'meta' }, facts),
+    facts && h('div', { class: 'meta' }, facts),
     h('p', {}, found.why),
-    h('p', { class: 'fix' }, h('b', {}, 'How to fix: '), found.fix),
-    found.kind === 'bug' && aiView(() => buildQuestion(found, itemOnThisPage), actions.ai),
+    h('p', { class: 'fix' }, h('b', {}, 'How to fix: '), found.developer ?? found.fix),
     places(found, actions),
   );
 }
@@ -168,7 +160,7 @@ function screensView(screens: ScreenResult[], page: PageActions | undefined): HT
 }
 
 function errorsButton(page: PageActions): HTMLElement {
-  const button = h('button', { type: 'button', class: 'reopen' }, 'Check page errors');
+  const button = h('button', { type: 'button', class: 'find' }, 'Check page errors');
   button.addEventListener('click', (event) => {
     if (event.isTrusted) page.findErrors(); // Ignore clicks faked by the page.
   });
@@ -183,23 +175,18 @@ function categoryRow(category: ReportCategory, scope: Report['scope'], actions: 
   const score = category.score === null ? '–' : String(category.score);
   const button = h('button', {
     type: 'button', 'aria-expanded': 'false', 'aria-controls': detailsId,
-    'aria-label': `${NAMES[category.id]}: ${category.score === null ? 'not measured' : `${score} out of 100`}, ${VERDICTS[rating]}${bugs.length > 0 ? `, ${plural(bugs.length, 'bug')}` : ''}`,
+    'aria-label': `${NAMES[category.id]}: ${category.score === null ? 'not measured' : `${score} out of 100`}, ${VERDICTS[rating]}${bugs.length > 0 ? `, ${plural(bugs.length, 'problem')}` : ''}`,
   },
-    h('span', {}, NAMES[category.id], bugs.length > 0 && h('span', { class: 'bugs' }, plural(bugs.length, 'bug'))),
+    h('span', {}, NAMES[category.id], bugs.length > 0 && h('span', { class: 'bugs' }, plural(bugs.length, 'problem'))),
     h('span', { class: 'bar' }, withScore(h('i'), category.score ?? 0)),
     h('span', { class: 'score' }, score),
     icon('m6 9 6 6 6-6', 'chevron'),
   );
   const details = h('div', { class: 'details', id: detailsId, hidden: '' },
-    category.screens && screensView(category.screens, actions.page),
-    ...bugs.map((found) => issueView(found, scope, actions)),
-    bugs.length === 0 && category.score !== null && h('p', { class: 'clear' }, 'No real bugs found here.'),
-    tips.length > 0 && h('details', { class: 'tips' },
-      h('summary', {}, `Extra suggestions (${tips.length})`),
-      h('p', { class: 'note' }, 'Good to have, but not bugs. Visitors will not notice most of these.'),
-      ...tips.map((found) => issueView(found, scope, actions))),
+    ...tips.map((found) => tipView(found, scope, actions)),
+    bugs.length > 0 && h('p', { class: 'clear' }, `The ${plural(bugs.length, 'problem')} found here ${bugs.length === 1 ? 'is' : 'are'} in the list above.`),
+    bugs.length + tips.length === 0 && category.score !== null && h('p', { class: 'clear' }, 'Nothing to improve here.'),
     category.note && h('p', { class: 'note' }, category.note),
-    category.needsReopening && actions.page && errorsButton(actions.page),
   );
   button.addEventListener('click', () => {
     details.hidden = !details.hidden;
@@ -214,12 +201,33 @@ function scopeText(report: Report): string {
   return `${plural(report.pagesChecked, 'page')} checked${skipped}${report.stoppedEarly ? ' (stopped early)' : ''}`;
 }
 
-/** One closed row per score, which opens to show its bugs. */
-export function areasView(report: Report, actions: Actions): HTMLElement {
-  return h('div', { class: 'rows' }, ...report.categories.map((category) => categoryRow(category, report.scope, actions)));
+/** What could not be checked must be said clearly, or it would look like a pass. */
+function uncheckedView(report: Report, page: PageActions | undefined): HTMLElement | null {
+  const areas = report.categories.filter(({ score, needsReopening }) => score === null || needsReopening);
+  if (areas.length === 0) return null;
+  return h('div', { class: 'unchecked' },
+    ...areas.map(({ id, note }) => h('p', {}, h('b', {}, `Not fully checked: ${NAMES[id]}.`), note && ` ${note}`)),
+    page && areas.some(({ needsReopening }) => needsReopening) && errorsButton(page));
 }
 
-export function reportView(report: Report, actions: Actions): Node[] {
+/** Everything below the score: the problems, then the screen sizes, and all small things in one closed line. */
+export function resultsView(report: Report, actions: Actions, pictures: ReadonlyMap<string, Picture>): Node[] {
+  const screens = report.categories.find((category) => category.screens)?.screens;
+  const tips = report.categories.flatMap(({ issues }) => issues).filter(({ kind }) => kind === 'tip').length;
+  return [
+    ...[uncheckedView(report, actions.page)].filter((part) => part !== null),
+    ...problemsView(report, actions, pictures),
+    ...(screens ? [h('section', { class: 'sizes' }, h('h3', {}, 'On every screen size'), screensView(screens, actions.page))] : []),
+    h('details', { class: 'more' },
+      h('summary', {}, `Scores and small suggestions${tips > 0 ? ` (${tips})` : ''}`),
+      tips > 0 && h('p', { class: 'note' }, 'Good to have, but visitors will not notice most of these. They do not change the score.'),
+      h('div', { class: 'rows' }, ...report.categories.map((category) => categoryRow(category, report.scope, actions)))),
+  ];
+}
+
+export const problemCount = (count: number): string => (count === 0 ? 'No problems found' : `${plural(count, 'problem')} to fix`);
+
+export function reportView(report: Report, actions: Actions, pictures: ReadonlyMap<string, Picture>): Node[] {
   const rating = rate(report.overall);
   const bugs = report.categories.flatMap(({ issues }) => issues).filter(({ kind }) => kind === 'bug').length;
   return [
@@ -228,13 +236,13 @@ export function reportView(report: Report, actions: Actions): Node[] {
         h('div', { class: 'figure', 'aria-label': `Overall score ${report.overall ?? 'not measured'} out of 100` },
           report.overall === null ? '–' : String(report.overall)),
         h('div', {},
+          h('div', { class: 'found' }, problemCount(bugs)),
           h('div', { class: 'verdict' }, VERDICTS[rating]),
-          h('div', { class: 'found' }, bugs === 0 ? 'No real bugs found' : `${plural(bugs, 'real bug')} found`),
           h('div', { class: 'scope' }, `Out of 100 · ${scopeText(report)}`)),
       ),
       withScore(h('div', { class: 'ruler' }), report.overall ?? 0),
     ),
-    areasView(report, actions),
+    ...resultsView(report, actions, pictures),
   ];
 }
 

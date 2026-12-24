@@ -1,12 +1,14 @@
-import { expect, type Page } from '@playwright/test';
-import { openedTab, panel, row, test, type Extension } from './fixtures';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { openedTab, panel, problems, row, test, type Extension } from './fixtures';
 
 const DONE = { timeout: 40_000 };
-const bugs = (page: Page) => row(page, 'mobile').locator('.details > .issue');
+const bugs = (page: Page) => problems(page, 'mobile');
+const screens = (page: Page) => panel(page).locator('.screens');
 
-async function scan(extension: Extension, address: string, real = false): Promise<Page> {
+async function scan(extension: Extension, address: string, real = false, prepare?: (page: Page) => Promise<void>): Promise<Page> {
   const page = await extension.context.newPage();
   await page.goto(address);
+  await prepare?.(page);
   await (real ? extension.clickRealIcon(page) : extension.clickIcon(page));
   await expect(panel(page).locator('.row')).toHaveCount(8, DONE);
   return page;
@@ -14,9 +16,8 @@ async function scan(extension: Extension, address: string, real = false): Promis
 
 test('finds layout mistakes and names the screens they happen on', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/broken`);
-  await row(page, 'mobile').getByRole('button').first().click();
   await expect(bugs(page).locator('h3')).toHaveText([
-    'The menu disappears on phones', 'Items sit on top of each other',
+    'The menu disappears on phones', 'Things lie on top of each other',
     'Text is squeezed into a thin column', 'Pictures are stretched or squashed']);
   const overlap = bugs(page).nth(1);
   await expect(overlap).toContainText('Text "Order before Friday noon"');
@@ -26,8 +27,7 @@ test('finds layout mistakes and names the screens they happen on', async ({ site
   for (const place of await bugs(page).locator('.on').all()) {
     await expect(place).toHaveText('Goes wrong on small phone, phone, large phone');
   }
-  const screens = row(page, 'mobile').locator('.screens button b');
-  await expect(screens).toHaveText(['5 problems', '5 problems', '5 problems', 'Looks right', 'Looks right', 'Looks right']);
+  await expect(screens(page).locator('button b')).toHaveText(['5 problems', '5 problems', '5 problems', 'Looks right', 'Looks right', 'Looks right']);
 });
 
 test('finds text cut off at the edge and a bar over the heading', async ({ site, extension }) => {
@@ -37,7 +37,7 @@ test('finds text cut off at the edge and a bar over the heading', async ({ site,
 
 test('finds a box that slid over a paragraph and its link', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/covered`);
-  await expect(bugs(page).locator('h3')).toHaveText(['Items sit on top of each other']);
+  await expect(bugs(page).locator('h3')).toHaveText(['Things lie on top of each other']);
   await expect(bugs(page).locator('.what')).toHaveText([/We are looking for smart people/]);
   await expect(bugs(page)).toContainText('Partly hidden behind the box "Director of sewing"');
   await expect(bugs(page)).toContainText('The link "jobs@lace.example" cannot be pressed');
@@ -46,7 +46,7 @@ test('finds a box that slid over a paragraph and its link', async ({ site, exten
 
 test('waits for the loading screen of a website before checking', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/loading`);
-  await expect(bugs(page).locator('h3')).toHaveText(['Items sit on top of each other']);
+  await expect(bugs(page).locator('h3')).toHaveText(['Things lie on top of each other']);
   await expect(bugs(page).locator('.on')).toHaveText('Goes wrong on small phone, phone, large phone');
 });
 
@@ -59,7 +59,7 @@ test('notices a link that can be seen but not pressed', async ({ site, extension
 test('leaves clever but correct designs alone', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/clever`);
   await expect(bugs(page).locator('h3')).toHaveText([]);
-  await expect(row(page, 'mobile').locator('.screens .good')).toHaveCount(6);
+  await expect(screens(page).locator('.good')).toHaveCount(6);
 });
 
 /** Runs `work` while Chrome refuses its phone mode, as it can on a computer managed by a company. */
@@ -76,7 +76,7 @@ async function withoutPhoneMode(extension: Extension, work: () => Promise<void>)
     await allow(true);
   }
 }
-const looks = (page: Page) => row(page, 'mobile').locator('.screens b');
+const looks = (page: Page) => screens(page).locator('b');
 
 test('checks the page that phones really get', async ({ site, extension }) => {
   const tabsBefore = extension.context.pages().length;
@@ -108,8 +108,7 @@ test('uses a narrow window without phone mode, and says that it may differ', asy
     const page = await scan(extension, `${site.url}/layout/broken`);
     await expect(looks(page)).toHaveText(['5 problems', '5 problems', '5 problems', 'Looks right', 'Looks right', 'Looks right']);
     await expect(row(page, 'mobile')).toContainText('A real phone may look different');
-    await row(page, 'mobile').getByRole('button').first().click();
-    await row(page, 'mobile').locator('.screens').getByRole('button', { name: 'Large phone' }).click();
+    await screens(page).getByRole('button', { name: 'Large phone' }).click();
     await expect(panel(page).locator('.preview iframe')).toBeVisible();
     await expect(panel(page).locator('.preview .opening')).toHaveCount(0, DONE);
   });
@@ -118,14 +117,13 @@ test('uses a narrow window without phone mode, and says that it may differ', asy
 test('says so when a website does not allow other screen sizes', async ({ site, extension }) => withoutPhoneMode(extension, async () => {
   const page = await scan(extension, `${site.url}/layout/no-copy`);
   await expect(row(page, 'mobile')).toContainText('Other screen sizes could not be opened');
-  await expect(row(page, 'mobile').locator('.screens')).toHaveCount(0);
+  await expect(screens(page)).toHaveCount(0);
 }));
 
 test('shows a live phone that can be scrolled and tapped', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/broken-on-phones`);
-  await row(page, 'mobile').getByRole('button').first().click();
   const opened = extension.context.waitForEvent('page');
-  await row(page, 'mobile').locator('.screens').getByRole('button').nth(1).click();
+  await screens(page).getByRole('button').nth(1).click();
   const phone = await opened;
   const screen = panel(page).locator('.preview .live');
   await expect(screen).toBeVisible(DONE);
@@ -149,42 +147,50 @@ test('shows a live phone that can be scrolled and tapped', async ({ site, extens
   await expect.poll(() => phone.isClosed()).toBe(true);
 });
 
+/** How many points of a picture are clearly red, like the box. Its shade differs a little when a phone is shown smaller. */
+const redIn = (picture: Locator) => picture.evaluate((canvas: HTMLCanvasElement) => {
+  const { data } = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
+  let red = 0;
+  for (let at = 0; at < data.length; at += 4) if ((data[at] ?? 0) > Math.max(data[at + 1] ?? 255, data[at + 2] ?? 255) + 55) red += 1;
+  return red;
+});
+
 test('shows a phone bug at phone size and saves a picture of it', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/layout/broken`, true);
-  await row(page, 'mobile').getByRole('button').first().click();
   const overlap = bugs(page).nth(1);
-  await overlap.getByText('Show where').click();
+  // Already photographed by itself, and enlarged around the red box.
+  const card = overlap.getByRole('img', { name: 'Picture of the problem' });
+  await expect(card).toBeVisible();
+  await expect.poll(() => redIn(card)).toBeGreaterThan(200);
+  // Nothing can be pointed at when the menu is gone, so the whole phone is photographed.
+  await expect(bugs(page).first().getByRole('img', { name: 'Picture of the problem' })).toBeVisible();
   const opened = extension.context.waitForEvent('page');
-  await overlap.getByRole('button', { name: 'Show me' }).first().click();
+  await overlap.getByRole('button', { name: 'Show me on the page (1 of 2)' }).click();
   const preview = panel(page).locator('.preview');
   await expect(preview).toContainText('Small phone320 × 720');
   await expect(preview.locator('.live')).toBeVisible(DONE);
   const phone = await opened;
   await expect(phone.locator('webaudit-ring')).toBeAttached();
   // The red of the box is in the live picture too.
-  await expect.poll(() => preview.locator('.live').evaluate((canvas: HTMLCanvasElement) => {
-    const { data } = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
-    let red = 0;
-    for (let at = 0; at < data.length; at += 4) if ((data[at] ?? 0) > 170 && (data[at + 1] ?? 255) < 100 && (data[at + 2] ?? 255) < 80) red += 1;
-    return red;
-  })).toBeGreaterThan(200);
+  await expect.poll(() => redIn(preview.locator('.live'))).toBeGreaterThan(200);
+  await expect(overlap.locator('.show')).toHaveText('Show me on the page (2 of 2)');
+  await overlap.getByText('For the developer').click();
 
   const download = page.waitForEvent('download');
   await overlap.getByRole('button', { name: 'Save picture' }).first().click();
-  expect((await download).suggestedFilename()).toBe('localhost-items-sit-on-top-of-each-other.png');
+  expect((await download).suggestedFilename()).toBe('localhost-things-lie-on-top-of-each-other.png');
   await expect(overlap.getByRole('button', { name: 'Picture saved' })).toBeVisible();
 
   await preview.getByRole('button', { name: 'Close this view' }).click();
   await expect(preview).toHaveCount(0);
-  await row(page, 'mobile').locator('.screens').getByRole('button', { name: 'Tablet' }).click();
+  await screens(page).getByRole('button', { name: 'Tablet' }).click();
   await expect(preview).toContainText('Tablet768 × 1024');
 });
 
 test('waits for a slider, so the picture never shows an empty spot', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/slider`, true);
-  await row(page, 'links').getByRole('button').first().click();
-  const broken = row(page, 'links').locator('.issue', { hasText: 'Broken images' });
-  await broken.getByText('Show where').click();
+  const broken = problems(page, 'links').filter({ hasText: 'Some pictures are missing' });
+  await broken.getByText('For the developer').click();
   // Keeps noting how far the item is from its place in the slider, until the picture is taken.
   await page.evaluate(() => {
     const host = document.querySelector('webaudit-panel');
@@ -215,20 +221,20 @@ const stopSlider = (page: Page, slide: number) => page.evaluate((at) => {
 test('puts a slider back after showing a hidden slide', async ({ site, extension }) => {
   const page = await scan(extension, `${site.url}/slider`, true);
   await stopSlider(page, 0);
-  await row(page, 'links').getByRole('button').first().click();
-  const broken = row(page, 'links').locator('.issue', { hasText: 'Broken images' });
-  await broken.getByText('Show where').click();
+  const broken = problems(page, 'links').filter({ hasText: 'Some pictures are missing' });
+  await broken.getByText('For the developer').click();
   await broken.getByRole('button', { name: 'Save picture' }).click();
   await expect(broken.getByRole('button', { name: 'Picture saved' })).toBeVisible({ timeout: 14_000 });
   expect(await page.locator('.window').evaluate((slider) => slider.scrollLeft)).toBe(0);
 });
 
 test('leaves out the picture of a hidden item and says so', async ({ site, extension }) => {
-  const page = await scan(extension, `${site.url}/slider`, true);
-  await stopSlider(page, 2);
+  const page = await scan(extension, `${site.url}/slider`, true, (opened) => stopSlider(opened, 2));
+  // The card shows a drawing instead.
+  await expect(problems(page, 'links').locator('.drawing')).toHaveCount(1);
   const report = await openedTab(extension.context, /report\.html/, () =>
     panel(page).getByRole('button', { name: 'Make company report' }).click());
-  const broken = report.locator('.bug', { hasText: 'Broken images' });
+  const broken = report.locator('.bug', { hasText: 'Some pictures are missing' });
   await expect(broken).toBeVisible(DONE);
   await expect(broken.locator('img')).toHaveCount(0);
   await expect(report.locator('.missing')).toContainText('1 problem has no picture');
